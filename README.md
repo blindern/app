@@ -14,6 +14,8 @@ Until then the apps only work against the test server.
 
 ## Test server
 
+Needs Node 26 and pnpm.
+
 ```sh
 cd server
 pnpm install
