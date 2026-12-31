@@ -89,4 +89,14 @@ class PlanTest {
         assertEquals("Vasken er ferdig", after.title)
         assertEquals(at("2027-01-07T19:00"), after.at)
     }
+
+    @Test
+    fun lateReminderIsGoneAfterCheckInOrTooLate() {
+        val booking = Booking("nordfloy", "2027-01-07T18", machines = 2, dryers = 2, checkedIn = false)
+        fun due(booking: Booking, time: String) = planReminders(null, listOf(booking), at(time), setOf(ReminderKind.Laundry))
+            .filter { it.at <= at(time) }.map { it.title }
+        assertEquals(listOf("Vasketiden din er nå"), due(booking, "2027-01-07T18:03"))
+        assertEquals(emptyList<String>(), due(booking.copy(checkedIn = true), "2027-01-07T18:03"))
+        assertEquals(emptyList<String>(), due(booking, "2027-01-07T18:10"))
+    }
 }

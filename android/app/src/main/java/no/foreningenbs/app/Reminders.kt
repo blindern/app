@@ -16,8 +16,6 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 enum class ReminderKind(val title: String, val detail: String) {
     Closing("Middagen slutter snart", "30 minutter før, mandag til fredag"),
@@ -30,16 +28,16 @@ enum class ReminderKind(val title: String, val detail: String) {
         set(value) = Store.prefs.edit { putBoolean("reminder.$name", value) }
 }
 
-@Serializable
 data class Reminder(
     val id: String,
-    val time: String,
+    val at: LocalDateTime,
     val title: String,
     val body: String,
     val booking: String? = null,
     val canCheckIn: Boolean = false,
 ) {
-    val at: LocalDateTime get() = LocalDateTime.parse(time)
+    /** An alarm can be late, and a wash can only be started during the first ten minutes. */
+    val expires: LocalDateTime get() = at.plusMinutes(if (canCheckIn) 10 else 30)
 }
 
 fun planReminders(
@@ -49,7 +47,8 @@ fun planReminders(
     kinds: Set<ReminderKind>,
 ): List<Reminder> = buildList {
     fun add(id: String, at: LocalDateTime, title: String, body: String, booking: String? = null, canCheckIn: Boolean = false) {
-        if (at > now) add(Reminder(id, at.toString(), title, body, booking, canCheckIn))
+        val reminder = Reminder(id, at, title, body, booking, canCheckIn)
+        if (reminder.expires > now) add(reminder)
     }
     for (day in plan?.days.orEmpty()) {
         val dinner = day.dinner
@@ -86,7 +85,7 @@ fun planReminders(
             )
         }
     }
-}.sortedBy { it.time }
+}.sortedBy { it.at }
 
 fun machines(count: Int) = if (count == 1) "1 maskin" else "$count maskiner"
 
@@ -102,38 +101,29 @@ object Reminders {
     fun isExact(context: Context) =
         Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
-    fun schedule(context: Context, plan: Plan?, bookings: List<Booking>) {
-        // An alarm can be late, and the new list only has what comes after now.
-        showDue(context)
+    /** Shows what is due and sets the next alarm. What was not waiting before now came too late to be shown. */
+    fun update(context: Context, plan: Plan?, bookings: List<Booking>) {
+        val now = Clock.now()
         val kinds = ReminderKind.entries.filter { it.isOn }.toSet()
-        save(planReminders(plan, bookings, Clock.now(), kinds).take(100))
-        setAlarm(context)
+        val (due, later) = planReminders(plan, bookings, now, kinds).partition { it.at <= now }
+        val waiting = Store.prefs.getStringSet("waiting", null).orEmpty()
+        Store.prefs.edit { putStringSet("waiting", later.map { it.id }.toSet()) }
+        setAlarm(context, later.firstOrNull())
+        if (isAllowed(context)) due.filter { it.id in waiting }.forEach { show(context, it) }
     }
 
-    private fun setAlarm(context: Context) {
+    private fun setAlarm(context: Context, next: Reminder?) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val intent = PendingIntent.getBroadcast(
             context, 0, Intent(context, ReminderReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val next = saved().firstOrNull() ?: return alarms.cancel(intent)
+        if (next == null) return alarms.cancel(intent)
         val time = Clock.onPhone(next.at)
         if (isExact(context)) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, intent)
         } else {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, intent)
-        }
-    }
-
-    fun showDue(context: Context) {
-        val now = Clock.now()
-        val (due, later) = saved().partition { it.at <= now }
-        save(later)
-        setAlarm(context)
-        if (!isAllowed(context)) return
-        // An alarm can be late, and a wash can only be started during the first ten minutes.
-        for (reminder in due) {
-            if (now < reminder.at.plusMinutes(if (reminder.canCheckIn) 10 else 30)) show(context, reminder)
         }
     }
 
@@ -162,7 +152,7 @@ object Reminders {
     fun showFailure(context: Context) {
         val body = AppModel.error ?: "Åpne appen og prøv igjen."
         AppModel.error = null
-        if (isAllowed(context)) show(context, Reminder("failure", "", "Vaskeriet fikk ikke svaret ditt", body))
+        if (isAllowed(context)) show(context, Reminder("failure", Clock.now(), "Vaskeriet fikk ikke svaret ditt", body))
     }
 
     private fun action(context: Context, reminder: Reminder, action: String): PendingIntent {
@@ -173,20 +163,20 @@ object Reminders {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
-
-    private fun saved(): List<Reminder> = Store.prefs.getString("reminders", null)
-        ?.let { runCatching { Json.decodeFromString<List<Reminder>>(it) }.getOrNull() }.orEmpty()
-
-    private fun save(reminders: List<Reminder>) =
-        Store.prefs.edit { putString("reminders", Json.encodeToString(reminders)) }
 }
 
 class ReminderReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Reminders.showDue(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        AppModel.load()
+        AppModel.updateReminders(context)
+    }
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Reminders.showDue(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        AppModel.load()
+        AppModel.updateReminders(context)
+    }
 }
 
 class ActionReceiver : BroadcastReceiver() {
