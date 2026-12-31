@@ -21,6 +21,7 @@ import androidx.glance.LocalSize
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.appWidgetBackground
@@ -168,20 +169,25 @@ class EventWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-/** Keeps the plan fresh, redraws the widgets, and comes back when they need to change. */
+/** Keeps the plan fresh for reminders and widgets, and redraws the widgets when they need to change. */
 class RefreshWorker(private val context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork() = withContext(Dispatchers.Main) {
-        if (Store.planAge > Duration.ofHours(6)) AppModel.refresh(context) else AppModel.load()
+        if (Store.planAge >= PLAN_AGE) AppModel.refresh(context) else AppModel.load()
         now = Clock.now()
         TodayWidget().updateAll(context)
         EventWidget().updateAll(context)
+        val widgets = GlanceAppWidgetManager(context)
+        val hasWidgets = widgets.getGlanceIds(TodayWidget::class.java).isNotEmpty() ||
+            widgets.getGlanceIds(EventWidget::class.java).isNotEmpty()
         val change = AppModel.plan?.nextChange(now)?.let { Duration.between(now, it).plusSeconds(5) }
-        enqueue(context, minOf(change ?: HALF_HOUR, HALF_HOUR), ExistingWorkPolicy.APPEND_OR_REPLACE)
+        val delay = if (hasWidgets) minOf(change ?: HALF_HOUR, HALF_HOUR) else PLAN_AGE
+        if (hasWidgets || ReminderKind.entries.any { it.isOn }) enqueue(context, delay, ExistingWorkPolicy.APPEND_OR_REPLACE)
         Result.success()
     }
 
     companion object {
         private val HALF_HOUR: Duration = Duration.ofMinutes(30)
+        private val PLAN_AGE: Duration = Duration.ofHours(6)
 
         fun start(context: Context) = enqueue(context, Duration.ZERO, ExistingWorkPolicy.REPLACE)
 

@@ -131,8 +131,10 @@ object Reminders {
         save(later)
         setAlarm(context)
         if (!isAllowed(context)) return
-        // After a night without power, the old ones are of no use.
-        for (reminder in due.filter { it.at > now.minusMinutes(30) }) show(context, reminder)
+        // An alarm can be late, and a wash can only be started during the first ten minutes.
+        for (reminder in due) {
+            if (now < reminder.at.plusMinutes(if (reminder.canCheckIn) 10 else 30)) show(context, reminder)
+        }
     }
 
     @Suppress("MissingPermission")

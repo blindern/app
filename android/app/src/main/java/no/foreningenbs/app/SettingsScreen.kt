@@ -77,6 +77,7 @@ fun SettingsScreen(close: () -> Unit) {
                         ReminderSwitch(kind) {
                             anyOn = ReminderKind.entries.any { it.isOn }
                             AppModel.updateReminders(context)
+                            RefreshWorker.start(context)
                             if (it && !isAllowed && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }

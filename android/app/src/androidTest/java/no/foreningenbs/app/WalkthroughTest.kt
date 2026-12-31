@@ -61,9 +61,10 @@ class WalkthroughTest {
         find(By.text("Camilla Testesen")).click()
         find(By.text("Lagre som kontakt"))
         shot("10-beboer")
-        device.pressBack()
-
-        tab("I dag")
+        find(By.text("Lagre som kontakt")).click()
+        find(By.text("Camilla"))
+        find(By.text("Testesen"))
+        shot("11-ny-kontakt")
     }
 
     @Test
