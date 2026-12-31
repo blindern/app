@@ -17,9 +17,12 @@ android {
         versionCode = 1
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Reaches the computer after `adb reverse tcp:8787 tcp:8787`.
-        val apiUrl = providers.gradleProperty("apiUrl").getOrElse("http://localhost:8787")
+        // Without -Phosted, it reaches the computer after `adb reverse tcp:8787 tcp:8787`.
+        val hosted = providers.gradleProperty("hosted").isPresent
+        val apiUrl = if (hosted) "https://foreningenbs.no/intern/api/app" else "http://localhost:8787"
+        val authUrl = if (hosted) "https://foreningenbs.no/simplesaml/module.php/oidc" else "http://localhost:8787/oidc"
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
+        buildConfigField("String", "AUTH_URL", "\"$authUrl\"")
     }
     buildFeatures {
         compose = true

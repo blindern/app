@@ -29,15 +29,13 @@ const people: [string, ...string[]][] = [
   ["Øyvind Ånd"],
 ]
 
-const slug = (name: string) =>
-  name.split(" ")[0]!.toLowerCase().replace("ø", "o").replace("å", "a")
-
 export const residents = people.map(([name, ...memberOf], i) => ({
-  username: slug(name),
+  // No real username has a space, so nobody gets the made-up bookings.
+  username: `test ${name.split(" ")[0]!.toLowerCase()}`,
   name,
   // Not a valid Norwegian number, so a test call reaches no one.
   phone: i % 7 === 6 ? null : `+470000${String(1001 + i)}`,
   groups: memberOf,
 }))
 
-export const movedOut = { username: "ulrik", name: "Ulrik Utflyttet" }
+export const movedOut = { username: "test ulrik", name: "Ulrik Utflyttet" }

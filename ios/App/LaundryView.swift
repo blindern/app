@@ -30,6 +30,7 @@ struct LaundryView: View {
                 }
                 .pickerStyle(.segmented)
                 DayStrip(date: $date)
+                Text("Prøveversjon: Bestillingene er ikke ekte ennå.").font(.footnote).foregroundStyle(Color.dim)
                 if let room {
                     if room.slots.isEmpty {
                         Text("Ingen tider å bestille.").foregroundStyle(Color.dim).padding(.top, 40)

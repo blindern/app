@@ -39,6 +39,7 @@ final class WalkthroughTests: XCTestCase {
         shot("7 I dag med vasketid")
 
         try await setClock("2027-01-06T22:02")
+        try await post("expire")
         app.swipeDown()
         app.terminate()
         app.launch()
@@ -103,10 +104,15 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func setClock(_ time: String) async throws {
-        var request = URLRequest(url: URL(string: "http://localhost:8787/test/clock")!)
+        try await post("clock", #"{"time":"\#(time)","reset":\#(time.hasSuffix("17:06"))}"#)
+    }
+
+    private func post(_ path: String, _ body: String = "") async throws {
+        var request = URLRequest(url: URL(string: "http://localhost:8787/test/\(path)")!)
         request.httpMethod = "POST"
-        request.httpBody = Data(#"{"time":"\#(time)","reset":\#(time.hasSuffix("17:06"))}"#.utf8)
-        _ = try await URLSession.shared.data(for: request)
+        request.httpBody = Data(body.utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssert(200..<300 ~= (response as! HTTPURLResponse).statusCode)
     }
 
     private func shot(_ name: String) {

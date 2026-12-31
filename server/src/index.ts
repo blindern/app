@@ -2,11 +2,10 @@ import { createHash, randomBytes } from "node:crypto"
 import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Laundry, LaundryError, rooms } from "./laundry.ts"
-import { buildPlan } from "./plan.ts"
-import type { CalendarEntry, MenuEntry } from "./plan.ts"
 import { movedOut, residents } from "./residents.ts"
 
 const APP_REDIRECT = "no.foreningenbs.app://login"
+const INTERN = process.env.INTERN ?? "https://foreningenbs.no/intern/api/app"
 
 class HttpError extends Error {
   status: number
@@ -64,35 +63,47 @@ function seed() {
   laundry.useClock(now)
 }
 
-const cache = new Map<string, { at: number; value: unknown }>()
-async function fetchJson<T>(url: string): Promise<T> {
-  const hit = cache.get(url)
-  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value as T
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
-  if (!response.ok) throw new HttpError(502, "upstream", "Fikk ikke hentet planen.")
-  const value = await response.json()
-  cache.set(url, { at: Date.now(), value })
-  return value as T
+async function fromIntern(path: string, authorization = ""): Promise<any> {
+  const response = await fetch(INTERN + path, {
+    headers: { authorization },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (response.ok) return response.json()
+  if (response.status >= 500) throw new HttpError(502, "upstream", "Noe gikk galt.")
+  const { code, message } = (await response.json()) as { code: string; message: string }
+  throw new HttpError(response.status, code, message)
 }
 
 const codes = new Map<string, { username: string; challenge: string }>()
-const tokens = new Map<string, string>()
+const accessTokens = new Map<string, string>()
+const refreshTokens = new Map<string, string>()
 const secret = () => randomBytes(32).toString("base64url")
 
-function currentUser(request: IncomingMessage) {
-  const token = request.headers.authorization?.replace(/^Bearer /, "")
-  const username = token && tokens.get(token)
+function issueTokens(username: string) {
+  const [access_token, refresh_token] = [secret(), secret()]
+  accessTokens.set(access_token, username)
+  refreshTokens.set(refresh_token, username)
+  return { token_type: "Bearer", expires_in: 3600, access_token, refresh_token }
+}
+
+async function currentUser({ headers: { authorization } }: IncomingMessage): Promise<{ username: string }> {
+  if (process.env.REAL_USERS) return fromIntern("/me", authorization)
+  const username = accessTokens.get(authorization?.replace(/^Bearer /, "") ?? "")
   if (!username) throw new HttpError(401, "unauthorized", "Du må logge inn.")
   const user = residents.find((r) => r.username === username)
   if (!user) throw new HttpError(403, "not_resident", "Dette er bare for beboere.")
   return user
 }
 
-async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function readText(request: IncomingMessage) {
   let text = ""
   for await (const chunk of request) text += chunk
+  return text
+}
+
+async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
   try {
-    return JSON.parse(text)
+    return JSON.parse(await readText(request))
   } catch {
     throw new HttpError(400, "invalid", "Ugyldig forespørsel.")
   }
@@ -112,7 +123,7 @@ const loginPage = (challenge: string, state: string) => `<!doctype html><html la
 <meta name="viewport" content="width=device-width"><title>Testinnlogging</title>
 <style>body{font:17px system-ui;background:#fff4da;color:#271c18;margin:24px}button{font:inherit;display:block;width:100%;text-align:left;padding:14px;margin:8px 0;border:0;border-radius:12px;background:#fffdf7;color:inherit}</style>
 <h1>Testinnlogging</h1><p>Her kommer den vanlige innloggingen. Velg en oppdiktet beboer:</p>
-<form method="post" action="login"><input type="hidden" name="code_challenge" value="${escape(challenge)}"><input type="hidden" name="state" value="${escape(state)}">
+<form method="post" action="authorization"><input type="hidden" name="code_challenge" value="${escape(challenge)}"><input type="hidden" name="state" value="${escape(state)}">
 ${[...residents.slice(0, 5), movedOut].map((r) => `<button name="username" value="${r.username}">${r.name}</button>`).join("")}</form></html>`
 
 type Context = {
@@ -123,76 +134,70 @@ type Context = {
 }
 
 const routes: [string, string, (c: Context) => unknown][] = [
-  ["GET", "/plan", async ({ url }) => {
-    const from = dateParam(url, "from")
-    const to = dateParam(url, "to")
-    const days = from.until(to).days
-    if (days < 0 || days > 366) throw new HttpError(400, "invalid", "Ugyldig periode.")
-    const [menu, calendar] = await Promise.all([
-      fetchJson<MenuEntry[]>(`https://foreningenbs.no/intern/api/matmeny/data?from=${from}&to=${to}`),
-      fetchJson<CalendarEntry[]>("https://foreningenbs.no/calendar-api/events"),
-    ])
-    return { days: buildPlan(from, to, menu, calendar) }
-  }],
-  ["GET", "/login", ({ url, response }) => {
+  ["GET", "/plan", ({ url }) => fromIntern(`/plan${url.search}`)],
+  // The same as SimpleSAMLphp has, but without a password.
+  ["GET", "/oidc/authorization", ({ url, response }) => {
     const challenge = url.searchParams.get("code_challenge")
     const state = url.searchParams.get("state")
     if (!challenge || !state) throw new HttpError(400, "invalid", "Ugyldig innlogging.")
     response.setHeader("content-type", "text/html; charset=utf-8")
     response.end(loginPage(challenge, state))
   }],
-  ["POST", "/login", async ({ request, response }) => {
-    let text = ""
-    for await (const chunk of request) text += chunk
-    const form = new URLSearchParams(text)
+  ["POST", "/oidc/authorization", async ({ request, response }) => {
+    const form = new URLSearchParams(await readText(request))
     const code = secret()
     codes.set(code, { username: form.get("username") ?? "", challenge: form.get("code_challenge") ?? "" })
     setTimeout(() => codes.delete(code), 60_000).unref()
     response.writeHead(302, { location: `${APP_REDIRECT}?${new URLSearchParams({ code, state: form.get("state") ?? "" })}` })
     response.end()
   }],
-  ["POST", "/token", async ({ request }) => {
-    const { code, code_verifier } = await body(request)
-    const login = codes.get(String(code))
-    codes.delete(String(code))
-    const challenge = createHash("sha256").update(String(code_verifier)).digest("base64url")
-    if (!login || login.challenge !== challenge)
-      throw new HttpError(400, "invalid", "Innloggingen er utløpt. Prøv igjen.")
-    if (!residents.some((r) => r.username === login.username))
-      throw new HttpError(403, "not_resident", "Dette er bare for beboere.")
-    const token = secret()
-    tokens.set(token, login.username)
-    return { token }
-  }],
-  ["POST", "/logout", ({ request }) => {
-    tokens.delete(request.headers.authorization?.replace(/^Bearer /, "") ?? "")
+  ["POST", "/oidc/token", async ({ request, response }) => {
+    const form = new URLSearchParams(await readText(request))
+    const take = <T>(from: Map<string, T>, name: string) => {
+      const key = form.get(name) ?? ""
+      const value = from.get(key)
+      from.delete(key)
+      return value
+    }
+    const refused = () => {
+      response.writeHead(400, { "content-type": "application/json" }).end('{"error":"invalid_grant"}')
+    }
+    if (form.get("grant_type") === "refresh_token") {
+      const username = take(refreshTokens, "refresh_token")
+      return username ? issueTokens(username) : refused()
+    }
+    const login = take(codes, "code")
+    const challenge = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url")
+    return login?.challenge === challenge ? issueTokens(login.username) : refused()
   }],
   ["GET", "/me", ({ request }) => currentUser(request)],
-  ["GET", "/residents", ({ request }) => {
-    currentUser(request)
+  ["GET", "/residents", async ({ request }) => {
+    await currentUser(request)
     return { residents }
   }],
-  ["GET", "/laundry", ({ request, url }) => {
-    const user = currentUser(request)
+  ["GET", "/laundry", async ({ request, url }) => {
+    const user = await currentUser(request)
     return { rooms: laundry.day(dateParam(url, "date").toString(), user.username) }
   }],
-  ["GET", "/laundry/mine", ({ request }) => ({ bookings: laundry.mine(currentUser(request).username) })],
+  ["GET", "/laundry/mine", async ({ request }) => ({ bookings: laundry.mine((await currentUser(request)).username) })],
   ["PUT", "/laundry/:room/:start/booking", async ({ request, params }) => {
-    const user = currentUser(request)
+    const user = await currentUser(request)
     const { machines } = await body(request)
     laundry.book(params.room!, params.start!, user.username, Number(machines))
     return { bookings: laundry.mine(user.username) }
   }],
-  ["DELETE", "/laundry/:room/:start/booking", ({ request, params }) => {
-    const { username } = currentUser(request)
+  ["DELETE", "/laundry/:room/:start/booking", async ({ request, params }) => {
+    const { username } = await currentUser(request)
     laundry.release(params.room!, params.start!, username)
     return { bookings: laundry.mine(username) }
   }],
-  ["POST", "/laundry/:room/:start/check-in", ({ request, params }) => {
-    const { username } = currentUser(request)
+  ["POST", "/laundry/:room/:start/check-in", async ({ request, params }) => {
+    const { username } = await currentUser(request)
     laundry.checkIn(params.room!, params.start!, username)
     return { bookings: laundry.mine(username) }
   }],
+  // Makes the access tokens expire, so that the app has to refresh.
+  ["POST", "/test/expire", () => accessTokens.clear()],
   ["GET", "/test/clock", () => ({ time: now().toString({ smallestUnit: "second" }) })],
   ["POST", "/test/clock", async ({ request }) => {
     if (process.env.TEST_CLOCK === "off") throw new HttpError(403, "locked", "Klokka er låst på denne serveren.")

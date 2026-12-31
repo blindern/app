@@ -24,9 +24,8 @@ final class AppModel {
         }
     }
     @ObservationIgnored private var bookingsVersion = 0
-    private(set) var isLoggedIn = Keychain.token != nil
-
-    var api: API { API(token: Keychain.token) }
+    private(set) var isLoggedIn = Session.tokens != nil
+    let api = API()
 
     func refresh() async {
         do {
@@ -37,9 +36,9 @@ final class AppModel {
         }
         if isLoggedIn {
             await attempt(silent: true) {
-                let token = Keychain.token
+                let login = Session.tokens?.login
                 let me = try await self.api.me()
-                if Keychain.token == token { self.me = me }
+                if Session.tokens?.login == login { self.me = me }
                 try await self.loadBookings()
             }
         }
@@ -69,16 +68,10 @@ final class AppModel {
 
     func finishLogin(code: String, verifier: String) async {
         await attempt {
-            Keychain.token = try await API().token(code: code, verifier: verifier)
+            try await Session.logIn(code: code, verifier: verifier)
             self.isLoggedIn = true
         }
         if isLoggedIn { await refresh() }
-    }
-
-    func logout() async {
-        let api = api
-        forgetUser()
-        try? await api.logout()
     }
 
     @discardableResult
@@ -99,7 +92,7 @@ final class AppModel {
     /// Shows what went wrong, and logs out when the server no longer knows us.
     @discardableResult
     func attempt(silent: Bool = false, _ work: () async throws -> Void) async -> Bool {
-        let token = Keychain.token
+        let login = Session.tokens?.login
         do {
             try await work()
             return true
@@ -110,8 +103,8 @@ final class AppModel {
         } catch let error as APIError {
             let isLoggedOut = ["unauthorized", "not_resident"].contains(error.code)
             // The user can log out, and in again, while the request is on its way.
-            if isLoggedOut, Keychain.token != token { return false }
-            if isLoggedOut { forgetUser() }
+            if isLoggedOut, Session.tokens?.login != login { return false }
+            if isLoggedOut { logout() }
             if isLoggedOut || !silent { self.error = error.message }
         } catch {
             if !silent { self.error = "Får ikke kontakt. Sjekk nettet og prøv igjen." }
@@ -127,10 +120,10 @@ final class AppModel {
     }
 
     private func changeLaundry(_ change: () async throws -> [Booking]) async -> Bool {
-        let token = Keychain.token
+        let login = Session.tokens?.login
         let done = await attempt {
             let changed = try await change()
-            if Keychain.token == token { self.bookings = changed }
+            if Session.tokens?.login == login { self.bookings = changed }
         }
         // Someone else may have taken the machines.
         if !done, isLoggedIn { await attempt(silent: true) { try await self.loadBookings() } }
@@ -138,8 +131,8 @@ final class AppModel {
         return done
     }
 
-    private func forgetUser() {
-        Keychain.token = nil
+    func logout() {
+        Session.tokens = nil
         isLoggedIn = false
         me = nil
         bookings = []

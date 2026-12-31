@@ -47,6 +47,7 @@ class WalkthroughTest {
         shot("7-i-dag-med-vasketid")
 
         setClock("2027-01-06T22:02")
+        post("expire")
         launch()
         find(By.text("Jeg er her"))
         shot("8-vasketiden-er-na")
@@ -106,12 +107,14 @@ class WalkthroughTest {
         find(By.text("Anna Eksempel")).click()
     }
 
-    private fun setClock(time: String, reset: Boolean = false) {
-        val connection = URL("${BuildConfig.API_URL}/test/clock").openConnection() as HttpURLConnection
+    private fun setClock(time: String, reset: Boolean = false) = post("clock", """{"time":"$time","reset":$reset}""")
+
+    private fun post(path: String, body: String = "") {
+        val connection = URL("${BuildConfig.API_URL}/test/$path").openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.doOutput = true
-        connection.outputStream.use { it.write("""{"time":"$time","reset":$reset}""".toByteArray()) }
-        assertTrue(connection.responseCode == 200)
+        connection.outputStream.use { it.write(body.toByteArray()) }
+        assertTrue(connection.responseCode in 200..299)
     }
 
     private fun find(selector: BySelector, wait: Long = WAIT): UiObject2 {

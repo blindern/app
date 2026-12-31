@@ -3,13 +3,21 @@ info:
   title: API for the resident app
   version: 0.1.0
   description: |
-    Implemented by `server/` for testing, and later by the internal site.
+    Implemented by the internal site, except for laundry, and by `server/` for
+    testing.
 
     All times are wall clock time in Oslo, without an offset.
-    Everything under /residents and /laundry requires that the user lives in
-    the house now, checked on every request. Without a valid token the answer
-    is 401 with code `unauthorized`, and for others than residents 403 with
-    code `not_resident`. The apps log out on these codes.
+    Everything but /plan requires that the user is in the group `beboer` or
+    `admin`, checked on every request. Without a valid access token the answer
+    is 401 with code `unauthorized`, and for others 403 with code
+    `not_resident`. On 401 the apps refresh the token and try once more. They
+    log out if that is refused, and on 403.
+
+    The tokens come from OpenID Connect at foreningenbs.no, with PKCE, client
+    `blindern-app` and scope `openid offline_access`. An access token lasts an
+    hour. A refresh token lasts a month, and works once.
+servers:
+  - url: https://foreningenbs.no/intern/api/app
 security:
   - token: []
 paths:
@@ -31,43 +39,6 @@ paths:
                 properties:
                   days: { type: array, items: { $ref: "#/components/schemas/Day" } }
         "400": { $ref: "#/components/responses/Error" }
-  /login:
-    get:
-      summary: Login page, opened in the system browser
-      description: Ends with a redirect to `no.foreningenbs.app://login?code=…&state=…`.
-      security: []
-      parameters:
-        - { name: code_challenge, in: query, required: true, description: "Base64url of SHA-256 of the verifier", schema: { type: string } }
-        - { name: state, in: query, required: true, schema: { type: string } }
-      responses:
-        "200": { description: HTML }
-  /token:
-    post:
-      summary: Trade the code from the login for a token
-      description: The code works once and expires after a minute. The token belongs to one device.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [code, code_verifier]
-              properties:
-                code: { type: string }
-                code_verifier: { type: string }
-      responses:
-        "200":
-          description: Logged in
-          content:
-            application/json:
-              schema: { type: object, required: [token], properties: { token: { type: string } } }
-        "400": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-  /logout:
-    post:
-      summary: Revoke the token
-      responses: { "204": { description: Done } }
   /me:
     get:
       responses:
@@ -143,7 +114,9 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
-    token: { type: http, scheme: bearer }
+    token:
+      type: openIdConnect
+      openIdConnectUrl: https://foreningenbs.no/simplesaml/module.php/oidc/.well-known/openid-configuration
   parameters:
     room: { name: room, in: path, required: true, schema: { type: string, enum: [vestfloy, nordfloy] } }
     start: { name: start, in: path, required: true, schema: { type: string, examples: ["2027-01-07T18"] } }

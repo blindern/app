@@ -5,13 +5,16 @@ laundry booking, and a list of who lives here. Native for iPhone and Android.
 
 ```
 api/      The API the apps use
-server/   Test server with that API, made-up residents and the real menu
+server/   Test server with that API, made-up residents and the real menu.
+          Also has the laundry bookings
 ios/      Swift and SwiftUI
 android/  Kotlin and Jetpack Compose
 ```
 
-The API will be implemented in [intern](https://github.com/blindern/intern).
-Until then the apps only work against the test server.
+The API is in [intern](https://github.com/blindern/intern), except for laundry,
+which is still a trial on the server here. Users log in with their foreningsbruker
+in [SimpleSAMLphp](https://github.com/blindern/drift/tree/main/services/simplesamlphp),
+and the API is open to those in the groups `beboer` and `admin`.
 
 ## Test server
 
@@ -24,7 +27,8 @@ pnpm start
 ```
 
 It listens on http://localhost:8787. The menu and events are the real ones,
-the residents and bookings are made up and kept in memory.
+the residents and bookings are made up and kept in memory. You log in by picking
+one of the residents.
 
 The server can run on another time than your computer, and the debug build of
 the app follows it:
@@ -37,9 +41,16 @@ curl -d '{"time": null, "reset": true}' localhost:8787/test/clock
 
 `reset` makes new laundry bookings around the time you set.
 
-The same server runs at https://foreningenbs.no/app-test/ on the real time, so
-that phones can reach it. Pushing a change in `server/` deploys it, which logs
-everyone out and makes new bookings.
+Access tokens don't expire here by themselves. This makes them all expire, so
+that the app has to refresh:
+
+```sh
+curl -X POST localhost:8787/test/expire
+```
+
+The same server answers for laundry at foreningenbs.no, with `REAL_USERS=1`. It
+then asks intern who the user is. The bookings are still made up, and pushing a
+change in `server/` deploys it and makes new ones.
 
 ## iPhone
 
@@ -71,7 +82,7 @@ An app ID belongs to the first team that uses it. If Xcode says it isn't
 available, change `APP_ID[sdk=iphoneos*]` in `project.yml` and run `xcodegen`.
 
 `xcodegen` forgets the team, unless you set `DEVELOPMENT_TEAM` to its ID first.
-The app on the phone uses the test server at foreningenbs.no.
+The app on the phone uses foreningenbs.no, with the real login and residents.
 
 ## Android
 
@@ -92,12 +103,13 @@ past its welcome screen.
 ### On your own Android phone
 
 Open the [latest release](https://github.com/blindern/app/releases/latest) on the
-phone, download the APK and open it. It uses the test server at foreningenbs.no.
+phone, download the APK and open it. It uses foreningenbs.no, with the real login
+and residents.
 
 To make a new one:
 
 ```sh
-./gradlew assembleDebug -PapiUrl=https://foreningenbs.no/app-test
+./gradlew assembleDebug -Phosted
 gh release create <name> app/build/outputs/apk/debug/app-debug.apk
 ```
 

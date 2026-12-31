@@ -37,7 +37,7 @@ object AppModel {
             plan = Api.savedPlan()
             bookings = Store.bookings
         }
-        isLoggedIn = Store.token != null
+        isLoggedIn = Store.tokens != null
     }
 
     suspend fun refresh(context: Context) {
@@ -49,9 +49,9 @@ object AppModel {
             offline = true
         }
         if (isLoggedIn) attempt(context, silent = true) {
-            val token = Store.token
+            val login = Store.tokens?.login
             val user = Api.me()
-            if (Store.token == token) me = user
+            if (Store.tokens?.login == login) me = user
             loadBookings()
         }
         updateReminders(context)
@@ -62,27 +62,18 @@ object AppModel {
     }
 
     suspend fun finishLogin(context: Context, callback: Uri) {
-        val login = Login.pending() ?: return
+        val pending = Login.pending() ?: return
         val code = callback.getQueryParameter("code")
-        if (callback.getQueryParameter("state") != login.state || code == null) {
+        if (callback.getQueryParameter("state") != pending.state || code == null) {
             error = "Innloggingen feilet. Prøv igjen."
             return
         }
         Login.forget()
         val done = attempt(context) {
-            Store.token = Api.token(code, login.verifier)
+            Login.finish(code, pending.verifier)
             isLoggedIn = true
         }
         if (done) refresh(context)
-    }
-
-    suspend fun logout(context: Context) {
-        val token = Store.token
-        forgetUser(context)
-        try {
-            Api.logout(token)
-        } catch (_: IOException) {
-        }
     }
 
     suspend fun book(context: Context, id: String, machines: Int) = changeLaundry(context) { Api.book(id, machines) }
@@ -91,15 +82,15 @@ object AppModel {
 
     /** Shows what went wrong, and logs out when the server no longer knows us. */
     suspend fun attempt(context: Context, silent: Boolean = false, work: suspend () -> Unit): Boolean {
-        val token = Store.token
+        val login = Store.tokens?.login
         try {
             work()
             return true
         } catch (e: ApiException) {
             val isLoggedOut = e.code in listOf("unauthorized", "not_resident")
             // The user can log out, and in again, while the request is on its way.
-            if (isLoggedOut && Store.token != token) return false
-            if (isLoggedOut) forgetUser(context)
+            if (isLoggedOut && Store.tokens?.login != login) return false
+            if (isLoggedOut) logout(context)
             if (isLoggedOut || !silent) error = e.message
         } catch (_: IOException) {
             if (!silent) error = "Får ikke kontakt. Sjekk nettet og prøv igjen."
@@ -123,10 +114,10 @@ object AppModel {
 
     /** Leaving the screen must not stop it halfway, with old bookings and reminders. */
     private suspend fun changeLaundry(context: Context, change: suspend () -> List<Booking>) = withContext(NonCancellable) {
-        val token = Store.token
+        val login = Store.tokens?.login
         val done = attempt(context) {
             val changed = change()
-            if (Store.token == token) saveBookings(changed)
+            if (Store.tokens?.login == login) saveBookings(changed)
         }
         // Someone else may have taken the machines.
         if (!done && isLoggedIn) attempt(context, silent = true) { loadBookings() }
@@ -134,8 +125,8 @@ object AppModel {
         done
     }
 
-    private fun forgetUser(context: Context) {
-        Store.token = null
+    fun logout(context: Context) {
+        Store.tokens = null
         isLoggedIn = false
         me = null
         saveBookings(emptyList())

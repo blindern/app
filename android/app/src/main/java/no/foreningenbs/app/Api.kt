@@ -8,7 +8,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -49,10 +48,8 @@ private data class ErrorBody(val code: String, val message: String)
 class ApiException(val code: String, message: String) : IOException(message)
 
 object Api {
-    private val json = Json { ignoreUnknownKeys = true }
+    val json = Json { ignoreUnknownKeys = true }
 
-    @Serializable private data class Login(val code: String, @SerialName("code_verifier") val verifier: String)
-    @Serializable private data class Token(val token: String)
     @Serializable private data class Residents(val residents: List<Resident>)
     @Serializable private data class Rooms(val rooms: List<LaundryRoom>)
     @Serializable private data class Bookings(val bookings: List<Booking>)
@@ -62,7 +59,7 @@ object Api {
     suspend fun refreshPlan(): Plan {
         if (BuildConfig.DEBUG) syncClock()
         val today = Clock.now().toLocalDate()
-        val text = send("GET", "plan?from=$today&to=${today.plusDays(180)}")
+        val text = send("GET", "plan?from=$today&to=${today.plusDays(180)}", needsLogin = false)
         val plan = decode<Plan>(text)
         withContext(Dispatchers.IO) { Store.savePlan(text) }
         return plan
@@ -71,7 +68,7 @@ object Api {
     /** Only the test server has a clock. */
     private suspend fun syncClock() {
         val reply = try {
-            send("GET", "test/clock")
+            send("GET", "test/clock", needsLogin = false)
         } catch (_: ApiException) {
             return
         }
@@ -81,10 +78,6 @@ object Api {
 
     fun savedPlan(): Plan? = Store.loadPlan()?.let { runCatching { json.decodeFromString<Plan>(it) }.getOrNull() }
 
-    suspend fun token(code: String, verifier: String) =
-        decode<Token>(send("POST", "token", json.encodeToString(Login(code, verifier)))).token
-
-    suspend fun logout(token: String?) = send("POST", "logout", token = token)
     suspend fun me() = decode<Resident>(send("GET", "me"))
     suspend fun residents() = decode<Residents>(send("GET", "residents")).residents
     suspend fun laundry(date: LocalDate) = decode<Rooms>(send("GET", "laundry?date=$date")).rooms
@@ -100,7 +93,20 @@ object Api {
         throw IOException(e)
     }
 
-    private suspend fun send(method: String, path: String, body: String? = null, token: String? = Store.token): String = withContext(Dispatchers.IO) {
+    private suspend fun send(method: String, path: String, body: String? = null, needsLogin: Boolean = true): String {
+        val tokens = if (needsLogin) Store.tokens else null
+        var (status, text) = load(method, path, body, tokens?.access)
+        if (status == 401 && tokens != null) {
+            val reply = load(method, path, body, Login.refresh(tokens))
+            status = reply.first
+            text = reply.second
+        }
+        if (status in 200..299) return text
+        val error = runCatching { json.decodeFromString<ErrorBody>(text) }.getOrNull()
+        throw ApiException(error?.code ?: "error", error?.message ?: "Noe gikk galt.")
+    }
+
+    private suspend fun load(method: String, path: String, body: String?, token: String?) = withContext(Dispatchers.IO) {
         val connection = URL("${BuildConfig.API_URL}/$path").openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
@@ -112,13 +118,9 @@ object Api {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toByteArray()) }
             }
-            if (connection.responseCode in 200..299) {
-                connection.inputStream.use { it.reader().readText() }
-            } else {
-                val text = connection.errorStream?.use { it.reader().readText() }.orEmpty()
-                val error = runCatching { json.decodeFromString<ErrorBody>(text) }.getOrNull()
-                throw ApiException(error?.code ?: "error", error?.message ?: "Noe gikk galt.")
-            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            status to stream?.use { it.reader().readText() }.orEmpty()
         } finally {
             connection.disconnect()
         }

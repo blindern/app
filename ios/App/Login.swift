@@ -24,12 +24,10 @@ struct LoginPrompt: View {
     private func login() async {
         let verifier = Self.random(), state = Self.random()
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
-        let url = API.base.appending(path: "login").appending(queryItems: [
-            URLQueryItem(name: "code_challenge", value: challenge),
-            URLQueryItem(name: "state", value: state),
-        ])
         guard let callback = try? await session.authenticate(
-            using: url, callback: .customScheme("no.foreningenbs.app"), additionalHeaderFields: [:])
+            using: Session.page(challenge: challenge, state: state),
+            callback: .customScheme("no.foreningenbs.app"),
+            additionalHeaderFields: [:])
         else { return }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { name in items.first { $0.name == name }?.value }

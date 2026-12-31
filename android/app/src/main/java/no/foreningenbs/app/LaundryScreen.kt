@@ -93,6 +93,7 @@ fun LaundryScreen(modifier: Modifier) {
                 }
             }
             item { DayStrip(today, date) { date = it } }
+            item { Dim("Prøveversjon: Bestillingene er ikke ekte ennå.", Modifier.padding(bottom = 14.dp)) }
             when {
                 room == null -> item {
                     if (failed) Notice("Får ikke hentet vasketidene", "Dra ned for å prøve igjen.") else Loading()

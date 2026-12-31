@@ -29,7 +29,7 @@ struct SettingsView: View {
                 if model.isLoggedIn {
                     Section("Konto") {
                         if let me = model.me { LabeledContent("Innlogget som", value: me.name) }
-                        Button("Logg ut") { Task { await model.logout() } }.foregroundStyle(Color.rose)
+                        Button("Logg ut") { model.logout() }.foregroundStyle(Color.rose)
                     }
                     .listRowBackground(Color.card)
                 }

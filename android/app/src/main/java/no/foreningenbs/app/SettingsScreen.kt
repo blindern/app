@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +38,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(close: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var anyOn by remember { mutableStateOf(ReminderKind.entries.any { it.isOn }) }
     var isAllowed by remember { mutableStateOf(true) }
     var isExact by remember { mutableStateOf(true) }
@@ -100,7 +97,7 @@ fun SettingsScreen(close: () -> Unit) {
                             Dim("Innlogget som")
                             Text(it.name)
                         }
-                        TextButton({ scope.launch { AppModel.logout(context) } }) { Text("Logg ut") }
+                        TextButton({ AppModel.logout(context) }) { Text("Logg ut") }
                     }
                 }
             }

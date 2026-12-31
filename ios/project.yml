@@ -11,9 +11,11 @@ settings:
   DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
   APP_ID: no.foreningenbs.app
   API_URL: http:/$()/localhost:8787
-  # Phones reach the hosted test server. A free Apple ID must not take the real app ID.
+  AUTH_URL: http:/$()/localhost:8787/oidc
+  # Phones use the real service. A free Apple ID must not take the real app ID.
   APP_ID[sdk=iphoneos*]: no.foreningenbs.app.test
-  API_URL[sdk=iphoneos*]: https:/$()/foreningenbs.no/app-test
+  API_URL[sdk=iphoneos*]: https:/$()/foreningenbs.no/intern/api/app
+  AUTH_URL[sdk=iphoneos*]: https:/$()/foreningenbs.no/simplesaml/module.php/oidc
 targets:
   Blindern:
     type: application
@@ -31,6 +33,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [nb]
         APIURL: $(API_URL)
+        AuthURL: $(AUTH_URL)
         AppGroup: group.$(APP_ID)
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         UILaunchScreen: { UIColorName: Wall }

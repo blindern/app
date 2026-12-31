@@ -26,9 +26,9 @@ object Store {
         planFile = File(context.filesDir, "plan.json")
     }
 
-    var token: String?
-        get() = prefs.getString("token", null)
-        set(value) = prefs.edit { putString("token", value) }
+    var tokens: Tokens?
+        get() = prefs.getString("tokens", null)?.let { runCatching { Json.decodeFromString<Tokens>(it) }.getOrNull() }
+        set(value) = prefs.edit { putString("tokens", value?.let { Json.encodeToString(it) }) }
 
     var bookings: List<Booking>
         get() = prefs.getString("bookings", null)
