@@ -89,9 +89,10 @@ object Api {
     suspend fun residents() = decode<Residents>(send("GET", "residents")).residents
     suspend fun laundry(date: LocalDate) = decode<Rooms>(send("GET", "laundry?date=$date")).rooms
     suspend fun bookings() = decode<Bookings>(send("GET", "laundry/mine")).bookings
-    suspend fun book(id: String, machines: Int) = send("PUT", "laundry/$id/booking", """{"machines":$machines}""")
-    suspend fun release(id: String) = send("DELETE", "laundry/$id/booking")
-    suspend fun checkIn(id: String) = send("POST", "laundry/$id/check-in")
+    suspend fun book(id: String, machines: Int) =
+        decode<Bookings>(send("PUT", "laundry/$id/booking", """{"machines":$machines}""")).bookings
+    suspend fun release(id: String) = decode<Bookings>(send("DELETE", "laundry/$id/booking")).bookings
+    suspend fun checkIn(id: String) = decode<Bookings>(send("POST", "laundry/$id/check-in")).bookings
 
     private inline fun <reified T> decode(text: String): T = try {
         json.decodeFromString(text)

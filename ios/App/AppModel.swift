@@ -35,7 +35,7 @@ final class AppModel {
             await attempt(silent: true) {
                 let me = try await self.api.me()
                 if self.isLoggedIn { self.me = me }
-                try await self.loadBookings()
+                try await self.saveBookings(self.api.bookings)
             }
         }
         updateReminders()
@@ -112,14 +112,15 @@ final class AppModel {
     }
 
     /// The user can log out while the request is on its way.
-    private func loadBookings() async throws {
-        let bookings = try await api.bookings()
+    private func saveBookings(_ load: () async throws -> [Booking]) async throws {
+        let bookings = try await load()
         if isLoggedIn { self.bookings = bookings }
     }
 
-    private func changeLaundry(_ change: () async throws -> Void) async -> Bool {
-        let done = await attempt(change)
-        await attempt(silent: true) { try await self.loadBookings() }
+    private func changeLaundry(_ change: () async throws -> [Booking]) async -> Bool {
+        let done = await attempt { try await self.saveBookings(change) }
+        // Someone else may have taken the machines.
+        if !done, isLoggedIn { await attempt(silent: true) { try await self.saveBookings(self.api.bookings) } }
         updateReminders()
         return done
     }

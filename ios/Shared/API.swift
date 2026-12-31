@@ -85,21 +85,22 @@ struct API: Sendable {
         return (try await get("laundry", ["date": Oslo.day(date)]) as Reply).rooms
     }
 
-    func bookings() async throws -> [Booking] {
+    func bookings() async throws -> [Booking] { try await laundry("GET", "mine") }
+
+    func book(room: String, start: String, machines: Int) async throws -> [Booking] {
+        try await laundry("PUT", "\(room)/\(start)/booking", body: ["machines": machines])
+    }
+
+    func release(_ id: Booking.ID) async throws -> [Booking] { try await laundry("DELETE", "\(id)/booking") }
+
+    func checkIn(_ id: Booking.ID) async throws -> [Booking] { try await laundry("POST", "\(id)/check-in") }
+
+    private func laundry(
+        _ method: String, _ path: String, body: [String: any Sendable]? = nil
+    ) async throws -> [Booking] {
         struct Reply: Decodable { let bookings: [Booking] }
-        return (try await get("laundry/mine") as Reply).bookings
-    }
-
-    func book(room: String, start: String, machines: Int) async throws {
-        try await send("PUT", "laundry/\(room)/\(start)/booking", body: ["machines": machines])
-    }
-
-    func release(_ id: Booking.ID) async throws {
-        try await send("DELETE", "laundry/\(id)/booking")
-    }
-
-    func checkIn(_ id: Booking.ID) async throws {
-        try await send("POST", "laundry/\(id)/check-in")
+        let data = try await send(method, "laundry/\(path)", body: body)
+        return try JSONDecoder().decode(Reply.self, from: data).bookings
     }
 
     #if DEBUG

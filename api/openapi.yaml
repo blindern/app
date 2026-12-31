@@ -109,15 +109,7 @@ paths:
     get:
       summary: Own bookings, until the dryers are done
       responses:
-        "200":
-          description: Earliest first
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [bookings]
-                properties:
-                  bookings: { type: array, items: { $ref: "#/components/schemas/Booking" } }
+        "200": { $ref: "#/components/responses/Bookings" }
   /laundry/{room}/{start}/booking:
     parameters:
       - $ref: "#/components/parameters/room"
@@ -133,12 +125,12 @@ paths:
               required: [machines]
               properties: { machines: { type: integer, minimum: 1, maximum: 5 } }
       responses:
-        "204": { description: Done }
+        "200": { $ref: "#/components/responses/Bookings" }
         "409": { $ref: "#/components/responses/Error" }
     delete:
       summary: Give the machines back, until you have said that you are there
       responses:
-        "204": { description: Done }
+        "200": { $ref: "#/components/responses/Bookings" }
         "409": { $ref: "#/components/responses/Error" }
   /laundry/{room}/{start}/check-in:
     parameters:
@@ -147,7 +139,7 @@ paths:
     post:
       summary: Say that you are there, so that no one takes over
       responses:
-        "204": { description: Done }
+        "200": { $ref: "#/components/responses/Bookings" }
         "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -156,6 +148,15 @@ components:
     room: { name: room, in: path, required: true, schema: { type: string, enum: [vestfloy, nordfloy] } }
     start: { name: start, in: path, required: true, schema: { type: string, examples: ["2027-01-07T18"] } }
   responses:
+    Bookings:
+      description: Own bookings, earliest first
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [bookings]
+            properties:
+              bookings: { type: array, items: { $ref: "#/components/schemas/Booking" } }
     Error:
       description: The message is Norwegian and can be shown to the user
       content:

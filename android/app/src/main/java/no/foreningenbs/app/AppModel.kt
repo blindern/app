@@ -41,8 +41,6 @@ object AppModel {
 
     suspend fun refresh(context: Context) {
         load()
-        // An alarm can be late, and the new list only has what comes after now.
-        Reminders.showDue(context)
         try {
             plan = Api.refreshPlan()
             offline = false
@@ -53,7 +51,7 @@ object AppModel {
             val token = Store.token
             val user = Api.me()
             if (Store.token == token) me = user
-            loadBookings()
+            saveBookings(Api::bookings)
         }
         updateReminders(context)
     }
@@ -108,9 +106,9 @@ object AppModel {
         return false
     }
 
-    private suspend fun loadBookings() {
+    private suspend fun saveBookings(load: suspend () -> List<Booking>) {
         val token = Store.token
-        val loaded = Api.bookings()
+        val loaded = load()
         if (Store.token == token) saveBookings(loaded)
     }
 
@@ -121,9 +119,10 @@ object AppModel {
     }
 
     /** Leaving the screen must not stop it halfway, with old bookings and reminders. */
-    private suspend fun changeLaundry(context: Context, change: suspend () -> Unit) = withContext(NonCancellable) {
-        val done = attempt(context, work = change)
-        if (isLoggedIn) attempt(context, silent = true) { loadBookings() }
+    private suspend fun changeLaundry(context: Context, change: suspend () -> List<Booking>) = withContext(NonCancellable) {
+        val done = attempt(context) { saveBookings(change) }
+        // Someone else may have taken the machines.
+        if (!done && isLoggedIn) attempt(context, silent = true) { saveBookings(Api::bookings) }
         updateReminders(context)
         done
     }
@@ -133,7 +132,7 @@ object AppModel {
         isLoggedIn = false
         me = null
         saveBookings(emptyList())
-        Reminders.removeShown(context)
         updateReminders(context)
+        Reminders.removeShown(context)
     }
 }

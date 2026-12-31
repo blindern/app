@@ -71,9 +71,9 @@ test("a date that does not exist is refused", async () => {
 test("booking over the API", async () => {
   const { token } = await json(exchange(await code("anna")))
   const path = "/laundry/nordfloy/2027-01-12T07/booking"
-  assert.equal((await get(path, token, { method: "PUT", body: '{"machines":1}' })).status, 204)
-  const { bookings } = await json(get("/laundry/mine", token))
-  assert.deepEqual(bookings.map((b: { start: string }) => b.start), ["2027-01-12T07"])
+  const booked = await json(get(path, token, { method: "PUT", body: '{"machines":1}' }))
+  assert.deepEqual(booked.bookings.map((b: { start: string }) => b.start), ["2027-01-12T07"])
+  assert.deepEqual(await json(get("/laundry/mine", token)), booked)
   assert.equal((await get(path, token, { method: "PUT", body: '{"machines":9}' })).status, 409)
-  assert.equal((await get(path, token, { method: "DELETE" })).status, 204)
+  assert.deepEqual(await json(get(path, token, { method: "DELETE" })), { bookings: [] })
 })

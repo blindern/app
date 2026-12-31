@@ -181,11 +181,18 @@ const routes: [string, string, (c: Context) => unknown][] = [
     const user = currentUser(request)
     const { machines } = await body(request)
     laundry.book(params.room!, params.start!, user.username, Number(machines))
+    return { bookings: laundry.mine(user.username) }
   }],
-  ["DELETE", "/laundry/:room/:start/booking", ({ request, params }) =>
-    laundry.release(params.room!, params.start!, currentUser(request).username)],
-  ["POST", "/laundry/:room/:start/check-in", ({ request, params }) =>
-    laundry.checkIn(params.room!, params.start!, currentUser(request).username)],
+  ["DELETE", "/laundry/:room/:start/booking", ({ request, params }) => {
+    const { username } = currentUser(request)
+    laundry.release(params.room!, params.start!, username)
+    return { bookings: laundry.mine(username) }
+  }],
+  ["POST", "/laundry/:room/:start/check-in", ({ request, params }) => {
+    const { username } = currentUser(request)
+    laundry.checkIn(params.room!, params.start!, username)
+    return { bookings: laundry.mine(username) }
+  }],
   ["GET", "/test/clock", () => ({ time: now().toString({ smallestUnit: "second" }) })],
   ["POST", "/test/clock", async ({ request }) => {
     if (process.env.TEST_CLOCK === "off") throw new HttpError(403, "locked", "Klokka er låst på denne serveren.")
