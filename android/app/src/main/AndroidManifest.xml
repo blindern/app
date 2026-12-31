@@ -9,7 +9,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="Blindern"
+        android:label="Blindern Studenterhjem"
         android:supportsRtl="true"
         android:theme="@style/Theme.Blindern">
 

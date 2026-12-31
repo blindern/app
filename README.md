@@ -1,4 +1,4 @@
-# Blindern
+# Blindern Studenterhjem
 
 App for residents of Blindern Studenterhjem: today's menu and events, reminders,
 laundry booking, and a list of who lives here. Native for iPhone and Android.
