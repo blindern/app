@@ -53,10 +53,10 @@ fun planReminders(
     for (day in plan?.days.orEmpty()) {
         val dinner = day.dinner
         if (dinner != null && ReminderKind.Closing in kinds && day.day.dayOfWeek < DayOfWeek.SATURDAY) {
-            add("closing/${day.date}", day.time(dinner.to).minusMinutes(30), "Middagen slutter ${dinner.to.asClock}", day.dish)
+            add("closing/${day.date}", day.time(dinner.to).minusMinutes(30), "Middagen slutter vanligvis ${dinner.to.asClock}", day.dish)
         }
         if (dinner != null && ReminderKind.Dinner in kinds && day.dishes.isNotEmpty()) {
-            add("dinner/${day.date}", day.time("14:00"), "Middag: ${day.dish}", "Serveres ${dinner.hours}")
+            add("dinner/${day.date}", day.time("14:00"), "Middag: ${day.dish}", "Vanligvis ${dinner.hours}")
         }
         if (ReminderKind.Event in kinds) {
             for (event in day.events.filter { it.from == day.date }) {

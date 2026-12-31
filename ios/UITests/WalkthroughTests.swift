@@ -15,6 +15,11 @@ final class WalkthroughTests: XCTestCase {
     func testWalkthrough() async throws {
         XCTAssert(app.staticTexts["Tartiflett"].waitForExistence(timeout: 15))
         shot("1 I dag")
+        app.buttons["Vanlige åpningstider"].tap()
+        XCTAssert(app.staticTexts["Mandag til torsdag"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["19.30–20.30"].exists)
+        shot("1b Åpningstider")
+        app.buttons["Ferdig"].tap()
 
         app.tabBars.buttons["Plan"].tap()
         XCTAssert(app.navigationBars["Plan"].waitForExistence(timeout: 5))
@@ -26,7 +31,14 @@ final class WalkthroughTests: XCTestCase {
         XCTAssert(app.staticTexts["18.00"].waitForExistence(timeout: 15))
         shot("4 Vaskeri")
 
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '22.00'")).firstMatch.tap()
+        row("20.00, Fullt").tap()
+        XCTAssert(app.staticTexts["Bestilt av"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tuva Tenkt'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["1 maskin"].exists)
+        shot("4b Bestilt av")
+        app.swipeDown(velocity: .fast)
+
+        row("22.00").tap()
         XCTAssert(app.buttons["Bestill 1 maskin"].waitForExistence(timeout: 5))
         shot("5 Bestill")
         app.buttons["Bestill 1 maskin"].tap()
@@ -101,6 +113,16 @@ final class WalkthroughTests: XCTestCase {
         shot("L3 Siste dag")
         app.buttons["fredag 8. januar"].tap()
         XCTAssertEqual(position("22.00"), evening, accuracy: 3)
+
+        let before = rows
+        app.scrollViews.firstMatch.swipeLeft()
+        XCTAssert(app.buttons["lørdag 9. januar"].isSelected)
+        XCTAssertEqual(position("22.00"), evening, accuracy: 3)
+        XCTAssertNotEqual(rows, before)
+        app.scrollViews.firstMatch.swipeRight()
+        XCTAssert(app.buttons["fredag 8. januar"].isSelected)
+        XCTAssertEqual(position("22.00"), evening, accuracy: 3)
+        XCTAssertEqual(rows, before)
     }
 
     /// At 08.15, a wash from 07.00 is still listed, but not 08.00.
@@ -142,7 +164,7 @@ final class WalkthroughTests: XCTestCase {
         app.terminate()
         app.launch()
         let banner = springboard.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS 'Middagen slutter 17.30'")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS 'Middagen slutter vanligvis 17.30'")).firstMatch
         XCTAssert(banner.waitForExistence(timeout: 50))
         shot("13 Påminnelse")
     }

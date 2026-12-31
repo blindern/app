@@ -83,7 +83,7 @@ struct DayBar: View {
     }
 }
 
-/// Centers each label under its field, but keeps it inside the row.
+/// Centers each label under its field, but keeps it inside the row and off its neighbour.
 private struct LabelRow: Layout {
     let positions: [CGFloat]
 
@@ -93,10 +93,12 @@ private struct LabelRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (view, position) in zip(subviews, positions) {
-            let size = view.sizeThatFits(.unspecified)
-            let x = min(max(0, position * bounds.width - size.width / 2), bounds.width - size.width)
+        var end = bounds.width
+        for (view, position) in zip(subviews, positions).reversed() {
+            let width = view.sizeThatFits(.unspecified).width
+            let x = max(0, min(position * bounds.width - width / 2, end - width))
             view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY), proposal: .unspecified)
+            end = x - 6
         }
     }
 }

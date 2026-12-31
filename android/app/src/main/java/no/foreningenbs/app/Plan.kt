@@ -53,8 +53,12 @@ data class Day(
     fun newEvents(today: String) = events.filter { maxOf(it.from, today) == date }
 }
 
+/** The regular hours for some kind of day. */
 @Serializable
-data class Plan(val days: List<Day>) {
+data class Hours(val days: String, val meals: List<Meal>)
+
+@Serializable
+data class Plan(val days: List<Day>, val hours: List<Hours> = emptyList()) {
     /** Each event once, on its first day, or today when it is already running. */
     fun events(now: LocalDateTime): List<Event> {
         val today = now.toLocalDate().toString()
@@ -63,19 +67,17 @@ data class Plan(val days: List<Day>) {
 
     /** The next time something shown to the user changes. */
     fun nextChange(now: LocalDateTime): LocalDateTime? = days
-        .flatMap { day -> listOf(day.time("00:00")) + day.meals.flatMap { listOf(it.from, it.to, it.closes).map(day::time) } + day.events.map { it.end } }
+        .flatMap { day -> listOf(day.time("00:00")) + day.meals.map { day.time(it.closes) } + day.events.map { it.end } }
         .filter { it > now }
         .minOrNull()
 }
 
-/** What to say about food right now. */
+/** The next dinner. The hours are the regular ones, so it can't say that something is open right now. */
 data class Kitchen(
     val label: String,
     val dish: String,
     val detail: String,
     val status: String,
-    /** When dinner is served and the hall closes, for the widgets. */
-    val short: String,
     val today: Day,
 )
 
@@ -84,34 +86,13 @@ fun Plan.kitchen(now: LocalDateTime): Kitchen? {
     val today = days.find { it.date == date.toString() } ?: return null
     val later = days.filter { it.date > today.date }
     val nextOpen = later.find { it.meals.isNotEmpty() }
-    val left = today.meals.filter { it.isInHall && now < today.time(it.closes) }
+    val isOver = today.meals.all { now >= today.time(it.closes) }
 
-    if (today.meals.isEmpty() || (left.isEmpty() && nextOpen?.day != date.plusDays(1))) {
-        val status = nextOpen?.let { "Åpner ${it.day.relativeTo(date)} ${it.meals.first().from.asClock}" }.orEmpty()
-        return Kitchen("Kjøkkenet", "Stengt", today.text, status, status, today)
+    if (today.meals.isEmpty() || (isOver && nextOpen?.day != date.plusDays(1))) {
+        val status = nextOpen?.let { "Åpner igjen ${it.day.relativeTo(date)}" }.orEmpty()
+        return Kitchen("Kjøkkenet", "Stengt", today.text, status, today)
     }
-
-    val meal = left.firstOrNull()
-    val status = when {
-        meal == null -> nextOpen!!.meals.first().let { "${it.name} i morgen fra ${it.from.asClock}" }
-        now < today.time(meal.from) -> "${meal.name} fra ${meal.from.asClock} til ${meal.to.asClock}"
-        now < today.time(meal.to) ->
-            "${if (meal.isDinner) "Serveres" else meal.name} til ${meal.to.asClock}. Matsalen stenger ${meal.closes.asClock}"
-        else -> "Matsalen stenger ${meal.closes.asClock}"
-    }
-
-    val dinner = today.dinner
-    if (dinner != null && now < today.time(dinner.closes)) {
-        val started = now >= today.time(dinner.from)
-        val serving = started && now < today.time(dinner.to)
-        val short = when {
-            serving -> "Til ${dinner.to.asClock}, stenger ${dinner.closes.asClock}"
-            started -> "Stenger ${dinner.closes.asClock}"
-            else -> "${dinner.hours}, stenger ${dinner.closes.asClock}"
-        }
-        return Kitchen(if (serving) "Middag nå" else "Middag i dag", today.dish, today.text, status, short, today)
-    }
-    val next = later.find { it.dinner != null }
-        ?: return Kitchen("Middag", "Ikke på menyen ennå", "", status, "", today)
-    return Kitchen("Middag ${next.day.relativeTo(date)}", next.dish, next.text, status, next.dinner!!.hours, today)
+    val next = (listOf(today) + later).find { day -> day.dinner?.let { now < day.time(it.closes) } == true }
+    val dinner = next?.dinner ?: return Kitchen("Middag", "Ikke på menyen ennå", "", "", today)
+    return Kitchen("Middag ${next.day.relativeTo(date)}", next.dish, next.text, "Vanligvis ${dinner.hours}", today)
 }

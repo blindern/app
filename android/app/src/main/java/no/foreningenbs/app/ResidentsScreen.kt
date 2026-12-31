@@ -14,11 +14,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -42,6 +41,10 @@ import java.util.Locale
 
 @Composable
 fun ResidentsScreen(modifier: Modifier) {
+    if (!AppModel.isLoggedIn) {
+        LoginScreen(modifier, Tab.Residents, "Finn en beboer", "Logg inn for å se navn og telefonnummer.")
+        return
+    }
     val context = LocalContext.current
     var residents by remember { mutableStateOf<List<Resident>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -54,27 +57,19 @@ fun ResidentsScreen(modifier: Modifier) {
             residents = Api.residents().sortedWith(compareBy(order) { it.name })
         }
     }
-    LaunchedEffect(AppModel.isLoggedIn) {
-        residents = null
-        selected = null
-        if (AppModel.isLoggedIn) load()
-    }
+    LaunchedEffect(Unit) { load() }
 
     val words = search.split(' ').filter { it.isNotEmpty() }
     val matches = residents.orEmpty().filter { resident ->
         val text = (resident.groups + resident.name).joinToString(" ")
         words.all { text.contains(it, ignoreCase = true) }
     }
-    Refreshable(modifier, { if (AppModel.isLoggedIn) load() }) {
+    Refreshable(modifier, { load() }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
             item { ScreenTitle("Beboere") }
-            if (!AppModel.isLoggedIn) {
-                item { LoginPrompt("Beboere", "Logg inn for å finne navn og telefonnummer.") }
-                return@LazyColumn
-            }
             item {
                 OutlinedTextField(
-                    search, { search = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    search, { search = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     placeholder = { Text("Navn eller gruppe") },
                     leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
                     shape = MaterialTheme.shapes.extraLarge, singleLine = true,
@@ -85,15 +80,16 @@ fun ResidentsScreen(modifier: Modifier) {
             } else if (matches.isEmpty()) item {
                 Notice("Ingen treff", "Prøv et annet navn.")
             }
-            items(matches, key = { it.username }) { resident ->
-                Column(
-                    Modifier.fillMaxWidth().clickable { selected = resident }.heightIn(min = 60.dp).padding(vertical = 8.dp),
-                    Arrangement.Center,
-                ) {
-                    Text(resident.name)
-                    if (resident.groups.isNotEmpty()) Dim(resident.groups.joinToString())
+            itemsIndexed(matches, { _, resident -> resident.username }) { index, resident ->
+                CardItem(index, matches.lastIndex) {
+                    Column(
+                        Modifier.fillMaxWidth().clickable { selected = resident }.heightIn(min = 60.dp).padding(vertical = 8.dp),
+                        Arrangement.Center,
+                    ) {
+                        Text(resident.name)
+                        if (resident.groups.isNotEmpty()) Dim(resident.groups.joinToString())
+                    }
                 }
-                HorizontalDivider()
             }
         }
     }

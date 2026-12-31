@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -55,6 +56,20 @@ private val dark = darkColorScheme(
 @Composable
 fun BlindernTheme(content: @Composable () -> Unit) =
     MaterialTheme(if (isSystemInDarkTheme()) dark else light, content = content)
+
+/** A row in a lazy list that looks like one card. */
+@Composable
+fun CardItem(index: Int, last: Int, content: @Composable () -> Unit) {
+    val top = if (index == 0) 20.dp else 0.dp
+    val bottom = if (index == last) 20.dp else 0.dp
+    Column(
+        Modifier.clip(RoundedCornerShape(top, top, bottom, bottom))
+            .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp),
+    ) {
+        if (index > 0) HorizontalDivider()
+        content()
+    }
+}
 
 @Composable
 fun CardColumn(

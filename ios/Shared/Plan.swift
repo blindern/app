@@ -12,7 +12,14 @@ struct Meal: Codable, Hashable, Sendable {
     var isInHall: Bool { kind != "packed" }
 }
 
+struct Hours: Codable, Hashable, Sendable {
+    let days: String
+    let meals: [Meal]
+}
+
 struct Event: Codable, Hashable, Sendable {
+    static let icon = "party.popper"
+
     let title: String
     let place: String?
     let info: String?
@@ -51,6 +58,8 @@ struct Day: Codable, Hashable, Sendable {
 
 struct Plan: Codable, Sendable {
     let days: [Day]
+    /// The regular hours, for each kind of day.
+    var hours: [Hours]?
 
     func day(_ date: Date) -> Day? {
         let key = Oslo.day(date)
@@ -70,20 +79,20 @@ struct Plan: Codable, Sendable {
     /// Moments when something shown to the user changes.
     func changes(from now: Date, to end: Date) -> [Date] {
         days.flatMap { day in
-            [day.time("00:00")] + day.meals.flatMap { [$0.from, $0.to, $0.closes].map(day.time) }
+            [day.time("00:00")] + day.meals.map { day.time($0.closes) }
                 + day.events.compactMap { event in event.endTime.flatMap { Oslo.date(event.to, $0) } }
         }
         .filter { $0 > now && $0 <= end }
     }
 }
 
-/// What to say about food right now.
+/// The next dinner. The hours are the regular ones, so it can't say that something is open right now.
 struct Kitchen: Hashable, Sendable {
     let label: String
     let dish: String
     let detail: String
     let status: String
-    /// When dinner is served and the hall closes, for the widgets.
+    /// The status with the day, for widgets without the label.
     let short: String
     let today: Day
 
@@ -92,57 +101,29 @@ struct Kitchen: Hashable, Sendable {
         self.today = today
         let later = plan.days.filter { $0.date > today.date }
         let nextOpen = later.first { !$0.meals.isEmpty }
-        let left = today.meals.filter { $0.isInHall && now < today.time($0.closes) }
-        let tomorrow = Oslo.day(Oslo.adding(days: 1, to: now))
+        let isOver = today.meals.allSatisfy { now >= today.time($0.closes) }
+        let relative = { (day: Day) in Oslo.relative(day.time("12:00"), now: now) }
 
-        if today.meals.isEmpty || (left.isEmpty && nextOpen?.date != tomorrow) {
+        if today.meals.isEmpty || (isOver && nextOpen?.date != Oslo.day(Oslo.adding(days: 1, to: now))) {
             label = "Kjøkkenet"
             dish = "Stengt"
             detail = today.text
-            if let nextOpen, let meal = nextOpen.meals.first {
-                let day = Oslo.relative(nextOpen.time(meal.from), now: now)
-                status = "Åpner \(day) \(meal.from.asClock)"
-            } else {
-                status = ""
-            }
+            status = nextOpen.map { "Åpner igjen \(relative($0))" } ?? ""
             short = status
             return
         }
-
-        if let dinner = today.dinner, now < today.time(dinner.closes) {
-            let serving = now >= today.time(dinner.from) && now < today.time(dinner.to)
-            label = serving ? "Middag nå" : "Middag i dag"
-            dish = today.dish
-            detail = today.text
-            short = now < today.time(dinner.from)
-                ? "\(dinner.from.asClock)–\(dinner.to.asClock), stenger \(dinner.closes.asClock)"
-                : (serving ? "Til \(dinner.to.asClock), stenger" : "Stenger") + " \(dinner.closes.asClock)"
-        } else if let next = later.first(where: { $0.dinner != nil }), let dinner = next.dinner {
-            let day = Oslo.relative(next.time(dinner.from), now: now)
-            label = "Middag \(day)"
-            dish = next.dish
-            detail = next.text
-            short = "\(day.capitalizedFirst) \(dinner.from.asClock)–\(dinner.to.asClock)"
-        } else {
+        let next = ([today] + later).first { day in day.dinner.map { now < day.time($0.closes) } ?? false }
+        guard let next, let dinner = next.dinner else {
             label = "Middag"
             dish = "Ikke på menyen ennå"
-            detail = ""
-            short = ""
+            (detail, status, short) = ("", "", "")
+            return
         }
-
-        if let meal = left.first {
-            let closes = "Matsalen stenger \(meal.closes.asClock)"
-            if now < today.time(meal.from) {
-                status = "\(meal.name) fra \(meal.from.asClock) til \(meal.to.asClock)"
-            } else if now < today.time(meal.to) {
-                status = "\(meal.isDinner ? "Serveres" : meal.name) til \(meal.to.asClock). \(closes)"
-            } else {
-                status = closes
-            }
-        } else if let meal = nextOpen?.meals.first {
-            status = "\(meal.name) i morgen fra \(meal.from.asClock)"
-        } else {
-            status = ""
-        }
+        let hours = "\(dinner.from.asClock)–\(dinner.to.asClock)"
+        label = "Middag \(relative(next))"
+        dish = next.dish
+        detail = next.text
+        status = "Vanligvis \(hours)"
+        short = next == today ? status : "\(relative(next).capitalizedFirst) \(hours)"
     }
 }

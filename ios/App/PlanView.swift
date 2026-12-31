@@ -25,9 +25,10 @@ struct PlanView: View {
                     .listRowSeparatorTint(.line)
                 }
             }
+            .contentMargins(.top, 8, for: .scrollContent)
             .refreshable { await model.refresh() }
             .wall()
-            .navigationTitle("Plan")
+            .screenTitle("Plan")
             .overlay {
                 if model.plan == nil {
                     if model.offline {
@@ -77,21 +78,33 @@ private struct DayRow: View {
             .frame(width: 38)
             VStack(alignment: .leading, spacing: 8) {
                 if filter != .events, !day.dishes.isEmpty || !day.text.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if !day.dishes.isEmpty {
-                            Text(day.dish).font(.system(.title3, design: .serif, weight: .semibold))
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "fork.knife").font(.subheadline).foregroundStyle(Color.dim).frame(width: 20)
+                            .accessibilityLabel("Middag")
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !day.dishes.isEmpty {
+                                Text(day.dish).font(.system(.title3, design: .serif, weight: .semibold))
+                            }
+                            if !day.text.isEmpty { Text(day.text).font(.subheadline).foregroundStyle(Color.dim) }
                         }
-                        if !day.text.isEmpty { Text(day.text).font(.subheadline).foregroundStyle(Color.dim) }
                     }
+                    .padding(.horizontal, 10)
                 }
                 if filter != .menu {
                     ForEach(Self.events(of: day), id: \.self) { event in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(event.title).fontWeight(.medium).foregroundStyle(Color.rose)
-                            let detail = detail(event)
-                            if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(Color.dim) }
-                            if let info = event.info { Text(info).font(.subheadline).foregroundStyle(Color.dim) }
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: Event.icon).font(.subheadline).foregroundStyle(Color.rose).frame(width: 20)
+                                .accessibilityLabel("Arrangement")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(event.title).fontWeight(.semibold).foregroundStyle(Color.rose)
+                                let detail = detail(event)
+                                if !detail.isEmpty { Text(detail).font(.subheadline) }
+                                if let info = event.info { Text(info).font(.subheadline).foregroundStyle(Color.dim) }
+                            }
                         }
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.blush, in: .rect(cornerRadius: 12))
                     }
                 }
             }

@@ -46,13 +46,13 @@ enum Reminders {
                 if kinds.contains(.closing), !Oslo.calendar.isDateInWeekend(end) {
                     all.append(Reminder(
                         id: "closing/\(day.date)", date: end.addingTimeInterval(-30 * 60),
-                        title: "Middagen slutter \(dinner.to.asClock)", body: day.dish))
+                        title: "Middagen slutter vanligvis \(dinner.to.asClock)", body: day.dish))
                 }
                 if kinds.contains(.dinner), !day.dishes.isEmpty {
                     all.append(Reminder(
                         id: "dinner/\(day.date)", date: day.time("14:00"),
                         title: "Middag: \(day.dish)",
-                        body: "Serveres \(dinner.from.asClock)–\(dinner.to.asClock)"))
+                        body: "Vanligvis \(dinner.from.asClock)–\(dinner.to.asClock)"))
                 }
             }
             if kinds.contains(.event) {

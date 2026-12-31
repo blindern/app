@@ -9,8 +9,11 @@ struct ResidentsView: View {
             NavigationStack { ResidentList() }
         } else {
             NavigationStack {
-                LoginPrompt(title: "Beboere", text: "Logg inn for å finne navn og telefonnummer.")
-                    .navigationTitle("Beboere")
+                LoginPrompt(
+                    title: "Finn en beboer", icon: "person.2",
+                    text: "Logg inn for å se navn og telefonnummer."
+                )
+                .screenTitle("Beboere")
             }
         }
     }
@@ -49,9 +52,10 @@ private struct ResidentList: View {
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Navn eller gruppe")
         .autocorrectionDisabled()
+        .contentMargins(.top, 12, for: .scrollContent)
         .refreshable { await load() }
         .wall()
-        .navigationTitle("Beboere")
+        .screenTitle("Beboere")
         .navigationDestination(for: Resident.self) { ResidentView(resident: $0) }
         .task { await load() }
     }
@@ -97,6 +101,7 @@ private struct ResidentView: View {
         }
         .wall()
         .navigationTitle(resident.name)
+        .navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $saves) { NewContact(resident: resident).ignoresSafeArea() }
     }
 

@@ -3,163 +3,186 @@ import SwiftUI
 struct LaundryView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("laundryRoom") private var roomID = "nordfloy"
-    @State private var date = Oslo.calendar.startOfDay(for: Clock.now)
+    @State private var date: Date? = Oslo.calendar.startOfDay(for: Clock.now)
     @State private var rooms: [LaundryRoom] = []
-    @State private var roomsDate: Date?
     @State private var failed = false
     @State private var selected: LaundryRoom.Slot?
-    @State private var scroll = ScrollPosition()
-    @State private var hours = HourPosition()
+    @State private var top = ListTop(hour: Oslo.calendar.component(.hour, from: Clock.now), offset: 0)
 
     var body: some View {
         NavigationStack {
             Group {
-                if model.isLoggedIn {
-                    schedule
+                if !model.isLoggedIn {
+                    LoginPrompt(
+                        title: "Bestill vasketid", icon: "washer",
+                        text: "Logg inn for å se ledige maskiner og bestille.")
+                } else if let room = rooms.first(where: { $0.id == roomID }) {
+                    schedule(room)
+                } else if failed {
+                    ScrollView {
+                        ContentUnavailableView(
+                            "Får ikke hentet vasketidene", systemImage: "wifi.slash",
+                            description: Text("Dra ned for å prøve igjen."))
+                    }
+                    .refreshable { await load() }
+                    .wall()
                 } else {
-                    LoginPrompt(title: "Vasketider", text: "Logg inn for å se ledige maskiner og bestille.")
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.wall)
                 }
             }
-            .navigationTitle("Vaskeri")
-            .navigationBarTitleDisplayMode(.inline)
+            .screenTitle("Vaskeri")
         }
-        .onChange(of: model.isLoggedIn) {
-            rooms = []
-            roomsDate = nil
+        .onChange(of: model.isLoggedIn) { rooms = [] }
+        .task(id: model.isLoggedIn) {
+            while model.isLoggedIn, !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: .seconds(20))
+            }
         }
     }
 
-    private var schedule: some View {
+    private func schedule(_ room: LaundryRoom) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                Picker("Vaskeri", selection: $roomID) {
+                    Text("Vestfløy").tag("vestfloy")
+                    Text("Nordfløy").tag("nordfloy")
+                }
+                .pickerStyle(.segmented)
+                DayStrip(days: days, date: Binding { date } set: { day in withAnimation { date = day } })
+                Text("Prøveversjon: Bestillingene er ikke ekte ennå.").font(.footnote).foregroundStyle(Color.dim)
+            }
+            .padding(.horizontal, 16).padding(.bottom, 10)
+            .background(Color.wall)
+            .zIndex(1)
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(days, id: \.self) { day in
+                        SlotList(
+                            room: room, slots: room.slots.filter { $0.start.hasPrefix(Oslo.day(day)) },
+                            isShown: day == date, top: $top, open: { selected = $0 }, refresh: load
+                        )
+                        .containerRelativeFrame(.horizontal)
+                        .accessibilityHidden(day != date)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $date)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
+        .background(Color.wall)
+        .sheet(item: $selected) { slot in
+            BookingSheet(room: room, slot: room.slots.first { $0.id == slot.id } ?? slot, changed: load)
+        }
+    }
+
+    private var days: [Date] {
+        let today = Oslo.calendar.startOfDay(for: Clock.now)
+        return (0...7).map { Oslo.adding(days: $0, to: today) }
+    }
+
+    private func load() async {
+        // The app can stay in memory past midnight.
+        if let date, date < days[0] { self.date = days[0] }
+        let done = await model.attempt(silent: true) { rooms = try await model.api.laundry() }
+        if !Task.isCancelled { failed = !done }
+    }
+}
+
+/// The hour at the top of the list, and how far into it. The same for all days and rooms.
+private struct ListTop: Equatable {
+    let hour: Int
+    let offset: Double
+}
+
+private struct SlotList: View {
+    let room: LaundryRoom
+    let slots: [LaundryRoom.Slot]
+    let isShown: Bool
+    @Binding var top: ListTop
+    let open: (LaundryRoom.Slot) -> Void
+    let refresh: () async -> Void
+    @State private var scroll = ScrollPosition()
+    @State private var height = 0.0
+    @State private var latest = Latest()
+
+    /// Not observed, as it changes all the time while scrolling.
+    private final class Latest {
+        var y = 0.0
+        var isScrolling = false
+    }
+
+    var body: some View {
         ScrollView {
             Group {
-                if failed, !isCurrent {
-                    ContentUnavailableView(
-                        "Får ikke hentet vasketidene", systemImage: "wifi.slash",
-                        description: Text("Dra ned for å prøve igjen."))
-                } else if let room {
-                    if room.slots.isEmpty {
-                        Text("Ingen tider å bestille.").foregroundStyle(Color.dim).padding(.top, 40)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(room.slots) { slot in
-                                SlotRow(room: room, slot: slot) { selected = slot }
-                                if slot.id != room.slots.last?.id { Divider().overlay(Color.line) }
-                            }
-                        }
-                        .onGeometryChange(for: Double.self) { $0.size.height } action: { hours.listHeight = $0 }
-                        .padding(.horizontal, 16)
-                        .background(Color.card, in: .rect(cornerRadius: 18))
-                        .disabled(!isCurrent)
-                        .opacity(isCurrent ? 1 : 0.5)
-                    }
+                if slots.isEmpty {
+                    Text("Ingen tider å bestille.").foregroundStyle(Color.dim).padding(.top, 40)
                 } else {
-                    ProgressView().padding(.top, 60)
+                    VStack(spacing: 0) {
+                        ForEach(slots) { slot in
+                            SlotRow(room: room, slot: slot) { open(slot) }
+                            if slot.id != slots.last?.id { Divider().overlay(Color.line) }
+                        }
+                    }
+                    .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
+                    .padding(.horizontal, 16)
+                    .background(Color.card, in: .rect(cornerRadius: 18))
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16).padding(.bottom, 24)
         }
+        // Shows the list behind the tab bar, as on the other tabs.
+        .scrollClipDisabled()
         .scrollPosition($scroll)
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in hours.geometry = geometry }
-        .refreshable { await load() }
-        .safeAreaInset(edge: .top, spacing: 0) { choices }
-        .wall()
-        .task(id: date) {
-            while !Task.isCancelled {
-                await load()
-                try? await Task.sleep(for: .seconds(20))
-            }
+        .onScrollGeometryChange(for: Double.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, new in
+            latest.y = new
         }
-        .sheet(item: $selected) { slot in
-            if let room {
-                BookingSheet(room: room, slot: slot) { await load() }
-            }
+        .onScrollPhaseChange { _, new in
+            if new == .idle, isShown { save() }
+            latest.isScrolling = new != .idle && new != .animating
         }
+        // The list can still be moving when another day is picked.
+        .onChange(of: isShown) { if !isShown { save() } }
+        .onChange(of: top) { restore() }
+        .onChange(of: height) { restore() }
+        .onChange(of: slots.map(\.hour)) { restore() }
+        .refreshable { await refresh() }
     }
 
-    private var choices: some View {
-        VStack(spacing: 10) {
-            Picker("Vaskeri", selection: Binding { roomID } set: { id in keepHour { roomID = id } }) {
-                Text("Vestfløy").tag("vestfloy")
-                Text("Nordfløy").tag("nordfloy")
-            }
-            .pickerStyle(.segmented)
-            DayStrip(date: Binding { date } set: { day in keepHour { date = day } })
-            Text("Prøveversjon: Bestillingene er ikke ekte ennå.").font(.footnote).foregroundStyle(Color.dim)
-        }
-        .padding(.horizontal, 16).padding(.bottom, 10)
-        .background(Color.wall)
-    }
+    private var rowHeight: Double { height / Double(max(1, slots.count)) }
 
-    private var room: LaundryRoom? { rooms.first { $0.id == roomID } }
-
-    private var isCurrent: Bool { roomsDate == date }
-
-    private func load() async {
-        // The app can stay in memory past midnight.
-        date = max(date, Oslo.calendar.startOfDay(for: Clock.now))
-        let day = date
-        let done = await model.attempt(silent: true) {
-            let loaded = try await model.api.laundry(on: day)
-            guard day == date else { return }
-            let isNewDay = !isCurrent
-            rooms = loaded
-            roomsDate = day
-            if isNewDay { restoreHour() }
-        }
-        if !Task.isCancelled, day == date { failed = !done }
-    }
-
-    private func keepHour(_ change: () -> Void) {
-        if isCurrent { hours.save(room) }
-        change()
-        if isCurrent { restoreHour() }
-    }
-
-    private func restoreHour() {
-        if let y = hours.offset(in: room) { scroll.scrollTo(y: y) }
-    }
-}
-
-/// Keeps the same hour at the top when the room or day changes, as some days start later or end earlier.
-private final class HourPosition {
-    var geometry: ScrollGeometry?
-    var listHeight = 0.0
-    private var rowHeight = 0.0
-    private var hour: Int?
-    private var offset = 0.0
-
-    func save(_ room: LaundryRoom?) {
-        guard let geometry, let slots = room?.slots, !slots.isEmpty, listHeight > 0 else { return }
-        rowHeight = listHeight / Double(slots.count)
-        let y = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-        let end = geometry.contentSize.height - geometry.containerSize.height
+    private func save() {
+        guard latest.isScrolling, !slots.isEmpty, height > 0 else { return }
+        let y = max(0, latest.y)
         let index = min(Int(y / rowHeight), slots.count - 1)
-        let top = slots[index].hour
-        // This day doesn't reach the hour, so keep it for the next one.
-        if let hour, (hour < top && y < 1) || (hour > top && y > end - 1) { return }
-        hour = top
-        offset = y - Double(index) * rowHeight
+        top = ListTop(hour: slots[index].hour, offset: y - Double(index) * rowHeight)
     }
 
-    func offset(in room: LaundryRoom?) -> Double? {
-        guard let hour, let slots = room?.slots, !slots.isEmpty else { return nil }
-        let index = slots.firstIndex { $0.hour >= hour } ?? slots.count - 1
-        return Double(index) * rowHeight + (slots[index].hour == hour ? offset : 0)
+    /// Some days start later or end earlier, and then show the closest hour.
+    private func restore() {
+        guard !slots.isEmpty, height > 0 else { return }
+        let index = slots.firstIndex { $0.hour >= top.hour } ?? slots.count - 1
+        scroll.scrollTo(y: Double(index) * rowHeight + (slots[index].hour == top.hour ? top.offset : 0))
     }
 }
 
 private extension LaundryRoom.Slot {
-    var hour: Int { Oslo.calendar.component(.hour, from: date) }
+    var hour: Int { Int(start.suffix(2)) ?? 0 }
+    /// Nothing more can be started after ten past.
+    var isStarted: Bool { Clock.now >= date.addingTimeInterval(10 * 60) }
 }
 
 private struct DayStrip: View {
-    @Binding var date: Date
+    let days: [Date]
+    @Binding var date: Date?
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(0..<8) { offset in
-                let day = Oslo.adding(days: offset, to: Oslo.calendar.startOfDay(for: Clock.now))
+            ForEach(days, id: \.self) { day in
                 let isSelected = day == date
                 Button { date = day } label: {
                     VStack(spacing: 1) {
@@ -202,11 +225,11 @@ private struct SlotRow: View {
                     dots
                 }
             }
+            .padding(.vertical, 8)
             .frame(minHeight: 60)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(slot.free == 0 && slot.mine == nil)
     }
 
     private var text: String {
@@ -217,7 +240,7 @@ private struct SlotRow: View {
             return slot.unclaimed == 1 ? "1 maskin er ikke tatt i bruk" : "\(slot.unclaimed) maskiner er ikke tatt i bruk"
         }
         return switch slot.free {
-        case 0: "Fullt"
+        case 0: slot.isStarted ? "I gang" : "Fullt"
         case 1: "1 ledig"
         default: "\(slot.free) ledige"
         }
@@ -255,43 +278,71 @@ private struct BookingSheet: View {
                         .font(.title2.bold())
                     Text("\(room.name), \(available) av \(room.washers) ledige").foregroundStyle(Color.dim)
                 }
-                HStack(spacing: 8) {
-                    ForEach(1...room.washers, id: \.self) { count in
-                        Button { machines = count } label: {
-                            Text("\(count)")
-                                .font(.title3.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 50)
-                                .foregroundStyle(count == machines ? Color.onRose : .ink)
-                                .background(count == machines ? Color.rose : .blush, in: .rect(cornerRadius: 13))
-                                .opacity(options.contains(count) ? 1 : 0.35)
+                if canBook { choices }
+                if !slot.bookings.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Bestilt av").font(.headline).padding(.bottom, 4)
+                        ForEach(slot.bookings, id: \.self) { booking in
+                            Divider().overlay(Color.line)
+                            HStack {
+                                Text(booking.name)
+                                Spacer()
+                                Text(detail(booking)).foregroundStyle(Color.dim)
+                            }
+                            .padding(.vertical, 11)
+                            .accessibilityElement(children: .combine)
                         }
-                        .disabled(!options.contains(count))
-                        .accessibilityLabel(count.machines)
-                        .accessibilityAddTraits(count == machines ? .isSelected : [])
                     }
                 }
-                .buttonStyle(.plain)
-                Text(rules).font(.subheadline).foregroundStyle(Color.dim)
-                VStack(spacing: 10) {
-                    if machines != slot.mine?.machines {
-                        Button(action) {
-                            run { await model.book(room: room.id, start: slot.start, machines: machines) }
-                        }
-                        .buttonStyle(.main)
-                    }
-                    if let mine = slot.mine, !mine.checkedIn {
-                        Button("Gi fra meg tiden") { run { await model.release(mine.id) } }.buttonStyle(.quiet)
-                    }
-                }
-                .disabled(working)
             }
             .padding(20).padding(.top, 8)
         }
         .foregroundStyle(Color.ink)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.card)
         .onAppear { machines = slot.mine?.machines ?? 1 }
+    }
+
+    private var canBook: Bool { slot.free > 0 || slot.mine != nil }
+
+    private func detail(_ booking: LaundryRoom.Slot.Entry) -> String {
+        let unused = slot.unclaimed > 0 && !booking.checkedIn
+        return booking.machines.machines + (unused ? ", ikke tatt i bruk" : "")
+    }
+
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                ForEach(1...room.washers, id: \.self) { count in
+                    Button { machines = count } label: {
+                        Text("\(count)")
+                            .font(.title3.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(count == machines ? Color.onRose : .ink)
+                            .background(count == machines ? Color.rose : .blush, in: .rect(cornerRadius: 13))
+                            .opacity(options.contains(count) ? 1 : 0.35)
+                    }
+                    .disabled(!options.contains(count))
+                    .accessibilityLabel(count.machines)
+                    .accessibilityAddTraits(count == machines ? .isSelected : [])
+                }
+            }
+            .buttonStyle(.plain)
+            Text(rules).font(.subheadline).foregroundStyle(Color.dim)
+            VStack(spacing: 10) {
+                if machines != slot.mine?.machines {
+                    Button(action) {
+                        run { await model.book(room: room.id, start: slot.start, machines: machines) }
+                    }
+                    .buttonStyle(.main)
+                }
+                if let mine = slot.mine, !mine.checkedIn {
+                    Button("Gi fra meg tiden") { run { await model.release(mine.id) } }.buttonStyle(.quiet)
+                }
+            }
+            .disabled(working)
+        }
     }
 
     /// Machines in use can't be given back.
@@ -309,7 +360,7 @@ private struct BookingSheet: View {
 
     private var rules: String {
         let dryers = min(machines, slot.dryers)
-        let drying = if Oslo.calendar.component(.hour, from: slot.date) == 23 {
+        let drying = if slot.hour == 23 {
             "Vaskeriet stenger 00.00, så tørk følger ikke med."
         } else if dryers == 0 {
             "Det er ingen tørketromler igjen til denne timen."

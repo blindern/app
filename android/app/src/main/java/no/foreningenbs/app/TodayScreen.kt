@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,7 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.launch
 
 @Composable
-fun TodayScreen(modifier: Modifier, openSettings: () -> Unit) {
+fun TodayScreen(modifier: Modifier, openHours: () -> Unit, openSettings: () -> Unit) {
     val now = rememberNow()
     val context = LocalContext.current
     val plan = AppModel.plan
@@ -65,7 +66,7 @@ fun TodayScreen(modifier: Modifier, openSettings: () -> Unit) {
             item {
                 val kitchen = plan?.kitchen(now)
                 when {
-                    kitchen != null -> KitchenCard(kitchen, now)
+                    kitchen != null -> KitchenCard(kitchen, now, openHours.takeIf { plan.hours.isNotEmpty() })
                     AppModel.offline -> Notice("Får ikke hentet menyen", "Dra ned for å prøve igjen.")
                     else -> Loading()
                 }
@@ -75,6 +76,11 @@ fun TodayScreen(modifier: Modifier, openSettings: () -> Unit) {
             if (events.isNotEmpty()) item {
                 CardColumn {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val color = MaterialTheme.colorScheme.primary
+                            Icon(painterResource(R.drawable.ic_celebration), null, Modifier.padding(end = 8.dp).size(20.dp), color)
+                            Text("Arrangementer", color = color, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                         for (event in events) Column {
                             Dim(event.at(now))
                             Text(event.title, fontWeight = FontWeight.Medium)
@@ -89,7 +95,7 @@ fun TodayScreen(modifier: Modifier, openSettings: () -> Unit) {
 }
 
 @Composable
-private fun KitchenCard(kitchen: Kitchen, now: LocalDateTime) = CardColumn(color = Sun) {
+private fun KitchenCard(kitchen: Kitchen, now: LocalDateTime, openHours: (() -> Unit)?) = CardColumn(color = Sun) {
     CompositionLocalProvider(LocalContentColor provides Roof) {
         Text(kitchen.label)
         Text(kitchen.dish, fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif)
@@ -101,6 +107,12 @@ private fun KitchenCard(kitchen: Kitchen, now: LocalDateTime) = CardColumn(color
         }
         for (meal in kitchen.today.meals.filter { !it.isInHall }) {
             Text("${meal.name} ${meal.hours}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        if (openHours != null) Row(
+            Modifier.clickable(onClick = openHours).heightIn(min = 48.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Vanlige åpningstider", fontWeight = FontWeight.SemiBold)
+            Icon(painterResource(R.drawable.ic_chevron_right), null)
         }
     }
 }
@@ -156,10 +168,10 @@ private class Shortcut(val name: String, val icon: Int, val url: String)
 
 private val shortcuts = listOf(
     Shortcut("Hjemmesiden", R.drawable.ic_home, "https://www.blindern-studenterhjem.no/"),
-    Shortcut("Wiki", R.drawable.ic_menu_book, "https://foreningenbs.no/confluence/"),
-    Shortcut("Slack", R.drawable.ic_forum, "https://foreningenbs.no/slack/"),
     Shortcut("Internsiden", R.drawable.ic_lock, "https://foreningenbs.no/intern/"),
+    Shortcut("Wiki", R.drawable.ic_menu_book, "https://foreningenbs.no/confluence/"),
     Shortcut("Småbruket", R.drawable.ic_cottage, "https://foreningenbs.no/smaabruket/"),
+    Shortcut("Slack", R.drawable.ic_forum, "https://foreningenbs.no/slack/"),
 )
 
 @Composable

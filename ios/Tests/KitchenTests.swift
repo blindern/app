@@ -24,15 +24,13 @@ private let week = Plan(days: [
 ])
 
 @Test(arguments: [
-    ("2027-01-06", "08:00", "Middag i dag", "Tartiflett", "Frokost til 09.30. Matsalen stenger 10.00"),
-    ("2027-01-06", "12:00", "Middag i dag", "Tartiflett", "Middag fra 15.00 til 17.30"),
-    ("2027-01-06", "16:40", "Middag nå", "Tartiflett", "Serveres til 17.30. Matsalen stenger 18.00"),
-    ("2027-01-06", "17:45", "Middag i dag", "Tartiflett", "Matsalen stenger 18.00"),
-    ("2027-01-06", "18:30", "Middag i morgen", "Pølse", "Kveldsmat fra 19.30 til 20.30"),
-    ("2027-01-06", "22:00", "Middag i morgen", "Pølse", "Frokost i morgen fra 07.15"),
-    ("2027-01-08", "19:00", "Kjøkkenet", "Stengt", "Åpner mandag 07.15"),
-    ("2027-01-09", "12:00", "Kjøkkenet", "Stengt", "Åpner mandag 07.15"),
-    ("2027-01-10", "12:00", "Kjøkkenet", "Stengt", "Åpner i morgen 07.15"),
+    ("2027-01-06", "08:00", "Middag i dag", "Tartiflett", "Vanligvis 15.00–17.30"),
+    ("2027-01-06", "17:45", "Middag i dag", "Tartiflett", "Vanligvis 15.00–17.30"),
+    ("2027-01-06", "18:00", "Middag i morgen", "Pølse", "Vanligvis 15.00–17.30"),
+    ("2027-01-06", "22:00", "Middag i morgen", "Pølse", "Vanligvis 15.00–17.30"),
+    ("2027-01-08", "19:00", "Kjøkkenet", "Stengt", "Åpner igjen mandag"),
+    ("2027-01-09", "12:00", "Kjøkkenet", "Stengt", "Åpner igjen mandag"),
+    ("2027-01-10", "12:00", "Kjøkkenet", "Stengt", "Åpner igjen i morgen"),
 ])
 func kitchen(date: String, time: String, label: String, dish: String, status: String) throws {
     let kitchen = try #require(Kitchen(plan: week, now: at(date, time)))
@@ -42,11 +40,16 @@ func kitchen(date: String, time: String, label: String, dish: String, status: St
 }
 
 @Test(arguments: [
-    ("12:00", "15.00–17.30, stenger 18.00"), ("16:40", "Til 17.30, stenger 18.00"), ("17:45", "Stenger 18.00"),
-    ("18:30", "I morgen 15.00–17.30"),
+    ("12:00", "Vanligvis 15.00–17.30"), ("18:30", "I morgen 15.00–17.30"),
 ])
 func widgetSaysWhenDinnerIs(time: String, short: String) {
     #expect(Kitchen(plan: week, now: at("2027-01-06", time))?.short == short)
+}
+
+@Test func dinnerIsNextAfterTheLastBreakfast() {
+    let plan = Plan(days: [day("2027-01-06", [breakfast], text: "Stenger etter frokost"), day("2027-01-07", []), week.days[5]])
+    #expect(Kitchen(plan: plan, now: at("2027-01-06", "08:00"))?.label == "Middag mandag")
+    #expect(Kitchen(plan: plan, now: at("2027-01-06", "10:00"))?.dish == "Stengt")
 }
 
 @Test func longEventIsListedOnce() {

@@ -4,7 +4,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,7 +34,17 @@ data class Booking(
 }
 
 @Serializable
-data class Slot(val start: String, val free: Int, val unclaimed: Int, val dryers: Int, val mine: Booking?) {
+data class SlotBooking(val name: String, val machines: Int, val checkedIn: Boolean)
+
+@Serializable
+data class Slot(
+    val start: String,
+    val free: Int,
+    val unclaimed: Int,
+    val dryers: Int,
+    val mine: Booking?,
+    val bookings: List<SlotBooking>,
+) {
     val time: LocalDateTime get() = LocalDateTime.parse("$start:00")
 }
 
@@ -80,7 +89,7 @@ object Api {
 
     suspend fun me() = decode<Resident>(send("GET", "me"))
     suspend fun residents() = decode<Residents>(send("GET", "residents")).residents
-    suspend fun laundry(date: LocalDate) = decode<Rooms>(send("GET", "laundry?date=$date")).rooms
+    suspend fun laundry() = decode<Rooms>(send("GET", "laundry/rooms")).rooms
     suspend fun bookings() = decode<Bookings>(send("GET", "laundry/mine")).bookings
     suspend fun book(id: String, machines: Int) =
         decode<Bookings>(send("PUT", "laundry/$id/booking", """{"machines":$machines}""")).bookings

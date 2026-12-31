@@ -27,21 +27,26 @@ class PlanTest {
 
     private fun at(time: String) = LocalDateTime.parse(time)
 
-    private fun check(time: String, label: String, dish: String, status: String, short: String) {
+    private fun check(time: String, label: String, dish: String, status: String) {
         val kitchen = week.kitchen(at(time))!!
-        assertEquals(listOf(label, dish, status, short), listOf(kitchen.label, kitchen.dish, kitchen.status, kitchen.short))
+        assertEquals(listOf(label, dish, status), listOf(kitchen.label, kitchen.dish, kitchen.status))
     }
 
     @Test
     fun kitchenThroughTheWeek() {
-        check("2027-01-06T08:00", "Middag i dag", "Tartiflett", "Frokost til 09.30. Matsalen stenger 10.00", "15.00–17.30, stenger 18.00")
-        check("2027-01-06T12:00", "Middag i dag", "Tartiflett", "Middag fra 15.00 til 17.30", "15.00–17.30, stenger 18.00")
-        check("2027-01-06T16:40", "Middag nå", "Tartiflett", "Serveres til 17.30. Matsalen stenger 18.00", "Til 17.30, stenger 18.00")
-        check("2027-01-06T17:45", "Middag i dag", "Tartiflett", "Matsalen stenger 18.00", "Stenger 18.00")
-        check("2027-01-06T18:30", "Middag i morgen", "Pølse", "Kveldsmat fra 19.30 til 20.30", "15.00–17.30")
-        check("2027-01-06T22:00", "Middag i morgen", "Pølse", "Frokost i morgen fra 07.15", "15.00–17.30")
-        check("2027-01-08T19:00", "Kjøkkenet", "Stengt", "Åpner mandag 07.15", "Åpner mandag 07.15")
-        check("2027-01-10T12:00", "Kjøkkenet", "Stengt", "Åpner i morgen 07.15", "Åpner i morgen 07.15")
+        check("2027-01-06T08:00", "Middag i dag", "Tartiflett", "Vanligvis 15.00–17.30")
+        check("2027-01-06T17:45", "Middag i dag", "Tartiflett", "Vanligvis 15.00–17.30")
+        check("2027-01-06T18:00", "Middag i morgen", "Pølse", "Vanligvis 15.00–17.30")
+        check("2027-01-06T22:00", "Middag i morgen", "Pølse", "Vanligvis 15.00–17.30")
+        check("2027-01-08T19:00", "Kjøkkenet", "Stengt", "Åpner igjen mandag")
+        check("2027-01-10T12:00", "Kjøkkenet", "Stengt", "Åpner igjen i morgen")
+    }
+
+    @Test
+    fun dinnerIsNextAfterTheLastBreakfast() {
+        val plan = Plan(listOf(day("2027-01-06", listOf(breakfast), text = "Stenger etter frokost"), day("2027-01-07", emptyList()), week.days[5]))
+        assertEquals("Middag mandag", plan.kitchen(at("2027-01-06T08:00"))?.label)
+        assertEquals("Stengt", plan.kitchen(at("2027-01-06T10:00"))?.dish)
     }
 
     @Test

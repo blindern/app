@@ -75,9 +75,13 @@ fun rememberNow(): LocalDateTime {
 @Composable
 private fun Root() {
     var showsSettings by rememberSaveable { mutableStateOf(false) }
+    var showsHours by rememberSaveable { mutableStateOf(false) }
     if (showsSettings) {
         BackHandler { showsSettings = false }
         SettingsScreen { showsSettings = false }
+    } else if (showsHours) {
+        BackHandler { showsHours = false }
+        HoursScreen { showsHours = false }
     } else {
         BackHandler(AppModel.tab != Tab.Today) { AppModel.tab = Tab.Today }
         Scaffold(bottomBar = {
@@ -94,7 +98,7 @@ private fun Root() {
         }) { padding ->
             val modifier = Modifier.padding(bottom = padding.calculateBottomPadding())
             when (AppModel.tab) {
-                Tab.Today -> TodayScreen(modifier) { showsSettings = true }
+                Tab.Today -> TodayScreen(modifier, { showsHours = true }) { showsSettings = true }
                 Tab.Plan -> PlanScreen(modifier)
                 Tab.Laundry -> LaundryScreen(modifier)
                 Tab.Residents -> ResidentsScreen(modifier)

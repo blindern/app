@@ -32,11 +32,18 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
 
 struct LaundryRoom: Codable, Hashable, Identifiable, Sendable {
     struct Slot: Codable, Hashable, Identifiable, Sendable {
+        struct Entry: Codable, Hashable, Sendable {
+            let name: String
+            let machines: Int
+            let checkedIn: Bool
+        }
+
         let start: String
         let free: Int
         let unclaimed: Int
         let dryers: Int
         let mine: Booking?
+        let bookings: [Entry]
         var id: String { start }
         var date: Date { Oslo.date(hour: start) ?? .distantPast }
     }
@@ -71,9 +78,9 @@ struct API: Sendable {
         return (try await get("residents") as Reply).residents
     }
 
-    func laundry(on date: Date) async throws -> [LaundryRoom] {
+    func laundry() async throws -> [LaundryRoom] {
         struct Reply: Decodable { let rooms: [LaundryRoom] }
-        return (try await get("laundry", ["date": Oslo.day(date)]) as Reply).rooms
+        return (try await get("laundry/rooms") as Reply).rooms
     }
 
     func bookings() async throws -> [Booking] { try await laundry("GET", "mine") }

@@ -26,6 +26,10 @@ extension View {
             .background(color, in: .rect(cornerRadius: 18))
     }
 
+    func screenTitle(_ title: String) -> some View {
+        navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+    }
+
     func wall() -> some View {
         scrollContentBackground(.hidden).background(Color.wall)
     }

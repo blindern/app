@@ -16,6 +16,7 @@ import java.util.regex.Pattern
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,11 @@ class WalkthroughTest {
         launch()
         find(By.text("Tartiflett"))
         shot("1-i-dag")
+        find(By.text("Vanlige åpningstider")).click()
+        find(By.text("Mandag til torsdag"))
+        find(By.text("19.30–20.30"))
+        shot("1b-apningstider")
+        device.pressBack()
 
         tab("Plan")
         find(By.text("Januar 2027"))
@@ -39,6 +45,13 @@ class WalkthroughTest {
 
         tab("Vaskeri")
         logInIfNeeded()
+        find(By.text("Fullt")).click()
+        find(By.text("Bestilt av"))
+        find(By.text("Tuva Tenkt"))
+        assertNull(device.findObject(By.desc("1 maskin")))
+        shot("4b-bestilt-av")
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Bestilt av")), WAIT))
         find(By.text("22.00")).click()
         find(By.text("Bestill 1 maskin"))
         shot("5-bestill")
@@ -110,6 +123,14 @@ class WalkthroughTest {
         shot("L3-siste-dag")
         day("fredag 8. januar")
         assertEquals(evening, position("22.00"), 3f)
+
+        val before = rows()
+        swipe(Direction.LEFT)
+        assertEquals(evening, position("22.00"), 3f)
+        assertNotEquals(before, rows())
+        swipe(Direction.RIGHT)
+        assertEquals(evening, position("22.00"), 3f)
+        assertEquals(before, rows())
     }
 
     @Test
@@ -122,7 +143,7 @@ class WalkthroughTest {
         launch()
         find(By.text("Tartiflett"))
         device.openNotification()
-        find(By.text("Middagen slutter 17.30"), 40_000)
+        find(By.text("Middagen slutter vanligvis 17.30"), 40_000)
         shot("13-paminnelse")
         device.pressBack()
         ReminderKind.entries.forEach { it.isOn = false }
@@ -134,6 +155,11 @@ class WalkthroughTest {
         find(By.scrollable(true)).scroll(direction, amount, 1500)
     }
 
+    private fun swipe(direction: Direction) {
+        device.findObjects(By.scrollable(true)).maxBy { it.visibleBounds.width() }.swipe(direction, 0.8f)
+        Thread.sleep(1500)
+    }
+
     private fun rows() = device.findObjects(By.text(Pattern.compile(".*ledige?|Fullt"))).map { it.text }
 
     private fun position(time: String): Float {
@@ -143,6 +169,8 @@ class WalkthroughTest {
     }
 
     private fun launch() {
+        // The tests share a process.
+        AppModel.tab = Tab.Today
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(intent)

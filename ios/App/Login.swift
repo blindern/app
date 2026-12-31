@@ -4,15 +4,16 @@ import SwiftUI
 
 struct LoginPrompt: View {
     let title: String
+    let icon: String
     let text: String
     @Environment(\.webAuthenticationSession) private var session
     @Environment(AppModel.self) private var model
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "person.crop.circle")
+            Label(title, systemImage: icon).foregroundStyle(Color.ink)
         } description: {
-            Text(text)
+            Text(text).foregroundStyle(Color.dim)
         } actions: {
             Button { Task { await login() } } label: { Text("Logg inn").frame(width: 220) }
                 .buttonStyle(.main)

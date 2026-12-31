@@ -100,7 +100,7 @@ private fun Food(kitchen: Kitchen, now: LocalDateTime, modifier: GlanceModifier)
             kitchen.dish, maxLines = 2,
             style = TextStyle(roof, 22.sp, FontWeight.Bold, fontFamily = FontFamily.Serif),
         )
-        Text(kitchen.short, style = TextStyle(roof, 13.sp, FontWeight.Medium), maxLines = 2)
+        Text(kitchen.status, style = TextStyle(roof, 13.sp, FontWeight.Medium), maxLines = 2)
         Spacer(GlanceModifier.defaultWeight())
         if (kitchen.today.meals.isNotEmpty()) {
             Image(

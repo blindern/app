@@ -40,7 +40,7 @@ struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "today", provider: Provider()) { TodayWidgetView(entry: $0) }
             .configurationDisplayName("I dag")
-            .description("Middagen, når matsalen stenger, og det neste som skjer.")
+            .description("Middagen, de vanlige spisetidene og det neste som skjer.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -93,7 +93,7 @@ struct TodayWidgetView: View {
             Text(kitchen.dish)
                 .font(.system(size: 24, weight: .semibold, design: .serif))
                 .minimumScaleFactor(0.6).lineLimit(3)
-            Text(kitchen.short).font(.footnote.weight(.medium))
+            Text(kitchen.status).font(.footnote.weight(.medium))
             Spacer(minLength: 0)
             if !kitchen.today.meals.isEmpty { DayBar(day: kitchen.today, now: entry.now, height: 9) }
         }
