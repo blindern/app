@@ -10,7 +10,7 @@ function setup(start = "2027-01-06T12:00") {
     at: (time: string) => (now = Temporal.PlainDateTime.from(time)),
     slot: (room: string, slotStart: string, user = "ola") =>
       laundry
-        .day(slotStart.slice(0, 10), user)
+        .rooms(user)
         .find((r) => r.id === room)!
         .slots.find((s) => s.start === slotStart)!,
   }
@@ -21,7 +21,7 @@ const SIX = "2027-01-06T18"
 
 test("opens at 06 and last start is 23", () => {
   const { laundry } = setup()
-  const slots = laundry.day("2027-01-07", "ola")[0]!.slots
+  const slots = laundry.rooms("ola")[0]!.slots.filter((s) => s.start.startsWith("2027-01-07"))
   assert.equal(slots[0]!.start, "2027-01-07T06")
   assert.equal(slots.at(-1)!.start, "2027-01-07T23")
   assert.throws(() => laundry.book("nordfloy", "2027-01-07T05", "ola", 1), code("closed"))
@@ -40,6 +40,8 @@ test("booking takes machines, and repeating it changes nothing", () => {
 
 test("one week ahead, to the hour", () => {
   const { laundry } = setup()
+  const { slots } = laundry.rooms("ola")[0]!
+  assert.deepEqual([slots[0]!.start, slots.at(-1)!.start], ["2027-01-06T12", "2027-01-13T12"])
   laundry.book("nordfloy", "2027-01-13T12", "ola", 1)
   assert.throws(() => laundry.book("nordfloy", "2027-01-13T13", "ola", 1), code("too_early"))
 })
@@ -92,6 +94,22 @@ test("latecomer keeps the machines if nobody took them", () => {
   at("2027-01-06T18:08")
   laundry.checkIn("nordfloy", SIX, "ola")
   assert.equal(slot("nordfloy", SIX, "per").free, 2)
+})
+
+test("shows who has booked, but not no-shows", () => {
+  const { laundry, at, slot } = setup()
+  laundry.book("nordfloy", SIX, "ola", 1)
+  laundry.book("nordfloy", SIX, "kari", 2)
+  at("2027-01-06T18:02")
+  laundry.checkIn("nordfloy", SIX, "kari")
+  const kari = { username: "kari", machines: 2, checkedIn: true }
+  assert.deepEqual(slot("nordfloy", SIX, "per").bookings, [{ username: "ola", machines: 1, checkedIn: false }, kari])
+  assert.deepEqual(slot("vestfloy", SIX).bookings, [])
+  at("2027-01-06T18:59")
+  assert.deepEqual(slot("nordfloy", SIX, "per").bookings, [kari])
+  assert.equal(slot("nordfloy", SIX, "per").free, 0)
+  at("2027-01-06T19:00")
+  assert.equal(slot("nordfloy", SIX, "per"), undefined)
 })
 
 test("own unclaimed machines are not counted as free", () => {
@@ -151,7 +169,7 @@ test("no-shows leave the list and the dryers", () => {
   at("2027-01-06T18:10")
   assert.equal(laundry.mine("ola")[0]!.dryers, 2)
   assert.equal(laundry.mine("kari").length, 0)
-  assert.equal(slot("vestfloy", SIX, "kari"), undefined)
+  assert.equal(slot("vestfloy", SIX, "kari").mine, null)
 })
 
 test("the last hour has no drying hour to wait for", () => {

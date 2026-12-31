@@ -36,6 +36,7 @@ export interface Slot {
   /** Dryers you can get in the following hour, own ones included. */
   dryers: number
   mine: OwnBooking | null
+  bookings: { username: string; machines: number; checkedIn: boolean }[]
 }
 
 export class LaundryError extends Error {
@@ -66,14 +67,21 @@ export class Laundry {
     this.now = now
   }
 
-  day(date: string, username: string) {
+  rooms(username: string) {
+    const today = this.now().toPlainDate()
+    const starts = Array.from({ length: DAYS_AHEAD + 1 }, (_, day) =>
+      Array.from(
+        { length: LAST_HOUR - OPENS + 1 },
+        (_, i) => `${today.add({ days: day }).toString()}T${pad(OPENS + i)}`,
+      ),
+    ).flat()
     return rooms.map((room) => ({
       ...room,
-      slots: Array.from({ length: LAST_HOUR - OPENS + 1 }, (_, i) =>
-        this.slot(room, `${date}T${pad(OPENS + i)}`, username),
-      ).filter(
+      slots: starts.map((start) => this.slot(room, start, username)).filter(
         (slot) =>
-          slot.mine || !(this.isOver(slot.start) || this.isTooEarly(slot.start)),
+          slot.mine ||
+          (this.isRunning(slot.start) && slot.bookings.length > 0) ||
+          !(this.isOver(slot.start) || this.isTooEarly(slot.start)),
       ),
     }))
   }
@@ -166,6 +174,9 @@ export class Laundry {
               .reduce((sum, b) => sum + b.machines, 0),
       dryers: this.dryersLeft(room.id, start, own),
       mine: own && !this.isDone(own) ? this.own(own) : null,
+      bookings: this.at(room.id, start)
+        .filter((b) => b.checkedIn || !over)
+        .map(({ username, machines, checkedIn }) => ({ username, machines, checkedIn })),
     }
   }
 

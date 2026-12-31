@@ -35,9 +35,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [days]
+                required: [days, hours]
                 properties:
                   days: { type: array, items: { $ref: "#/components/schemas/Day" } }
+                  hours:
+                    description: The regular hours. Exceptions are not registered anywhere
+                    type: array
+                    items:
+                      type: object
+                      required: [days, meals]
+                      properties:
+                        days: { type: string, examples: ["Mandag til torsdag"] }
+                        meals: { type: array, items: { $ref: "#/components/schemas/Meal" } }
         "400": { $ref: "#/components/responses/Error" }
   /me:
     get:
@@ -60,11 +69,9 @@ paths:
                 required: [residents]
                 properties:
                   residents: { type: array, items: { $ref: "#/components/schemas/Resident" } }
-  /laundry:
+  /laundry/rooms:
     get:
-      summary: Hours that can still be used on a date, and own bookings
-      parameters:
-        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      summary: Hours that can still be used in the coming week, those in use now, and own bookings
       responses:
         "200":
           description: Both laundry rooms
@@ -75,7 +82,6 @@ paths:
                 required: [rooms]
                 properties:
                   rooms: { type: array, items: { $ref: "#/components/schemas/LaundryRoom" } }
-        "400": { $ref: "#/components/responses/Error" }
   /laundry/mine:
     get:
       summary: Own bookings, until the dryers are done
@@ -141,6 +147,15 @@ components:
               code: { type: string }
               message: { type: string }
   schemas:
+    Meal:
+      type: object
+      required: [kind, name, from, to, closes]
+      properties:
+        kind: { type: string, enum: [breakfast, dinner, packed, supper] }
+        name: { type: string }
+        from: { type: string, examples: ["15:00"] }
+        to: { type: string, examples: ["17:30"] }
+        closes: { type: string, description: When the dining hall is emptied, examples: ["18:00"] }
     Day:
       type: object
       required: [date, meals, dishes, text, events]
@@ -149,15 +164,7 @@ components:
         meals:
           description: Empty when the kitchen is closed
           type: array
-          items:
-            type: object
-            required: [kind, name, from, to, closes]
-            properties:
-              kind: { type: string, enum: [breakfast, dinner, packed, supper] }
-              name: { type: string }
-              from: { type: string, examples: ["15:00"] }
-              to: { type: string, examples: ["17:30"] }
-              closes: { type: string, description: When the dining hall is emptied, examples: ["18:00"] }
+          items: { $ref: "#/components/schemas/Meal" }
         dishes: { type: array, items: { type: string } }
         text: { type: string }
         events:
@@ -194,13 +201,23 @@ components:
           type: array
           items:
             type: object
-            required: [start, free, unclaimed, dryers, mine]
+            required: [start, free, unclaimed, dryers, mine, bookings]
             properties:
               start: { type: string }
               free: { type: integer, description: "Not taken in this room, including the unclaimed. The limit of five per person comes on top" }
               unclaimed: { type: integer, description: "Booked by others, but not claimed by five past" }
               dryers: { type: integer, description: "Dryers you can get in the following hour, own ones included" }
               mine: { anyOf: [{ $ref: "#/components/schemas/Booking" }, { type: "null" }] }
+              bookings:
+                description: Everyone who has booked, first booked first. No-shows are gone after ten past
+                type: array
+                items:
+                  type: object
+                  required: [name, machines, checkedIn]
+                  properties:
+                    name: { type: string }
+                    machines: { type: integer }
+                    checkedIn: { type: boolean }
     Booking:
       type: object
       required: [room, start, machines, dryers, checkedIn]

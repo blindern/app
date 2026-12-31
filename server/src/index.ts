@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Laundry, LaundryError, rooms } from "./laundry.ts"
+import type { Slot } from "./laundry.ts"
 import { movedOut, residents } from "./residents.ts"
 
 const APP_REDIRECT = "no.foreningenbs.app://login"
@@ -25,6 +26,8 @@ const setClock = (time: string) => {
 }
 
 let laundry = new Laundry(now)
+/** Those who have booked, also real users with `REAL_USERS`. */
+const names = new Map(residents.map((r) => [r.username, r.name]))
 
 function ignoreRefusal(action: () => void) {
   try {
@@ -86,7 +89,7 @@ function issueTokens(username: string) {
   return { token_type: "Bearer", expires_in: 3600, access_token, refresh_token }
 }
 
-async function currentUser({ headers: { authorization } }: IncomingMessage): Promise<{ username: string }> {
+async function currentUser({ headers: { authorization } }: IncomingMessage): Promise<{ username: string; name: string }> {
   if (process.env.REAL_USERS) return fromIntern("/me", authorization)
   const username = accessTokens.get(authorization?.replace(/^Bearer /, "") ?? "")
   if (!username) throw new HttpError(401, "unauthorized", "Du må logge inn.")
@@ -106,14 +109,6 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
     return JSON.parse(await readText(request))
   } catch {
     throw new HttpError(400, "invalid", "Ugyldig forespørsel.")
-  }
-}
-
-function dateParam(url: URL, name: string) {
-  try {
-    return Temporal.PlainDate.from(url.searchParams.get(name) ?? "")
-  } catch {
-    throw new HttpError(400, "invalid", "Ugyldig dato.")
   }
 }
 
@@ -175,15 +170,20 @@ const routes: [string, string, (c: Context) => unknown][] = [
     await currentUser(request)
     return { residents }
   }],
-  ["GET", "/laundry", async ({ request, url }) => {
-    const user = await currentUser(request)
-    return { rooms: laundry.day(dateParam(url, "date").toString(), user.username) }
+  ["GET", "/laundry/rooms", async ({ request }) => {
+    const { username } = await currentUser(request)
+    const named = (slot: Slot) => ({
+      ...slot,
+      bookings: slot.bookings.map(({ username, ...b }) => ({ name: names.get(username), ...b })),
+    })
+    return { rooms: laundry.rooms(username).map((room) => ({ ...room, slots: room.slots.map(named) })) }
   }],
   ["GET", "/laundry/mine", async ({ request }) => ({ bookings: laundry.mine((await currentUser(request)).username) })],
   ["PUT", "/laundry/:room/:start/booking", async ({ request, params }) => {
     const user = await currentUser(request)
     const { machines } = await body(request)
     laundry.book(params.room!, params.start!, user.username, Number(machines))
+    names.set(user.username, user.name)
     return { bookings: laundry.mine(user.username) }
   }],
   ["DELETE", "/laundry/:room/:start/booking", async ({ request, params }) => {
