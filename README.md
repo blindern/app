@@ -7,6 +7,7 @@ laundry booking, and a list of who lives here. Native for iPhone and Android.
 api/      The API the apps use
 server/   Test server with that API, made-up residents and the real menu
 ios/      Swift and SwiftUI
+android/  Kotlin and Jetpack Compose
 ```
 
 The API will be implemented in [intern](https://github.com/blindern/intern).
@@ -47,6 +48,22 @@ open Blindern.xcodeproj
 ```
 
 Start the test server before you run the app or its UI tests in a simulator.
+
+## Android
+
+Needs JDK 21 and the Android SDK, with `ANDROID_HOME` set. Android Studio brings
+both.
+
+```sh
+cd android
+adb reverse tcp:8787 tcp:8787
+./gradlew installDebug
+./gradlew testDebugUnitTest connectedDebugAndroidTest
+```
+
+`adb reverse` lets the emulator or phone reach the test server on your
+computer. The last command runs the UI tests too, and they need Chrome to be
+past its welcome screen.
 
 ## Laundry rules
 

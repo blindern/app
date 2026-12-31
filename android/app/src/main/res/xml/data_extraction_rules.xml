@@ -1,0 +1,6 @@
+<data-extraction-rules>
+    <!-- The token belongs to this phone. Some phones copy the data to a new one even without backup. -->
+    <device-transfer>
+        <exclude domain="sharedpref" path="app.xml" />
+    </device-transfer>
+</data-extraction-rules>

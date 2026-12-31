@@ -1,0 +1,125 @@
+package no.foreningenbs.app
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class Resident(val username: String, val name: String, val phone: String?, val groups: List<String>)
+
+@Serializable
+data class Booking(
+    val room: String,
+    val start: String,
+    val machines: Int,
+    val dryers: Int,
+    val checkedIn: Boolean,
+) {
+    val id get() = "$room/$start"
+    val time: LocalDateTime get() = LocalDateTime.parse("$start:00")
+    val roomName get() = if (room == "vestfloy") "Vestfløy" else "Nordfløy"
+
+    /** Machines may only be started during the first ten minutes. */
+    fun canCheckIn(now: LocalDateTime) = !checkedIn && now >= time && now < time.plusMinutes(10)
+
+    fun isDone(now: LocalDateTime) =
+        now >= if (checkedIn) time.plusHours(if (dryers > 0) 2 else 1) else time.plusMinutes(10)
+}
+
+@Serializable
+data class Slot(val start: String, val free: Int, val unclaimed: Int, val dryers: Int, val mine: Booking?) {
+    val time: LocalDateTime get() = LocalDateTime.parse("$start:00")
+}
+
+@Serializable
+data class LaundryRoom(val id: String, val name: String, val washers: Int, val dryers: Int, val slots: List<Slot>)
+
+@Serializable
+private data class ErrorBody(val code: String, val message: String)
+
+class ApiException(val code: String, message: String) : IOException(message)
+
+object Api {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Serializable private data class Login(val code: String, @SerialName("code_verifier") val verifier: String)
+    @Serializable private data class Token(val token: String)
+    @Serializable private data class Residents(val residents: List<Resident>)
+    @Serializable private data class Rooms(val rooms: List<LaundryRoom>)
+    @Serializable private data class Bookings(val bookings: List<Booking>)
+    @Serializable private data class Time(val time: String)
+
+    /** The last plan we got is kept in a file, so the app and the widgets work offline. */
+    suspend fun refreshPlan(): Plan {
+        if (BuildConfig.DEBUG) syncClock()
+        val today = Clock.now().toLocalDate()
+        val text = send("GET", "plan?from=$today&to=${today.plusDays(180)}")
+        val plan = decode<Plan>(text)
+        withContext(Dispatchers.IO) { Store.savePlan(text) }
+        return plan
+    }
+
+    /** Only the test server has a clock. */
+    private suspend fun syncClock() {
+        val reply = try {
+            send("GET", "test/clock")
+        } catch (_: ApiException) {
+            return
+        }
+        val offset = Duration.between(LocalDateTime.now(oslo), LocalDateTime.parse(decode<Time>(reply).time))
+        Clock.offset = if (offset.abs().seconds < 5) Duration.ZERO else offset
+    }
+
+    fun savedPlan(): Plan? = Store.loadPlan()?.let { runCatching { json.decodeFromString<Plan>(it) }.getOrNull() }
+
+    suspend fun token(code: String, verifier: String) =
+        decode<Token>(send("POST", "token", json.encodeToString(Login(code, verifier)))).token
+
+    suspend fun logout(token: String?) = send("POST", "logout", token = token)
+    suspend fun me() = decode<Resident>(send("GET", "me"))
+    suspend fun residents() = decode<Residents>(send("GET", "residents")).residents
+    suspend fun laundry(date: LocalDate) = decode<Rooms>(send("GET", "laundry?date=$date")).rooms
+    suspend fun bookings() = decode<Bookings>(send("GET", "laundry/mine")).bookings
+    suspend fun book(id: String, machines: Int) = send("PUT", "laundry/$id/booking", """{"machines":$machines}""")
+    suspend fun release(id: String) = send("DELETE", "laundry/$id/booking")
+    suspend fun checkIn(id: String) = send("POST", "laundry/$id/check-in")
+
+    private inline fun <reified T> decode(text: String): T = try {
+        json.decodeFromString(text)
+    } catch (e: SerializationException) {
+        throw IOException(e)
+    }
+
+    private suspend fun send(method: String, path: String, body: String? = null, token: String? = Store.token): String = withContext(Dispatchers.IO) {
+        val connection = URL("${BuildConfig.API_URL}/$path").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray()) }
+            }
+            if (connection.responseCode in 200..299) {
+                connection.inputStream.use { it.reader().readText() }
+            } else {
+                val text = connection.errorStream?.use { it.reader().readText() }.orEmpty()
+                val error = runCatching { json.decodeFromString<ErrorBody>(text) }.getOrNull()
+                throw ApiException(error?.code ?: "error", error?.message ?: "Noe gikk galt.")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
