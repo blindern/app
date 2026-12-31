@@ -59,8 +59,9 @@ A free Apple ID is enough, but the app then stops working after seven days and
 must be installed again.
 
 1. Add your Apple ID in Xcode, under Settings, Accounts.
-2. Connect the phone by cable, and turn on Developer Mode on it, under Settings,
-   Privacy & Security.
+2. Connect the phone by cable while Xcode is open, and trust the computer. Then
+   turn on Developer Mode on the phone, under Settings, Privacy & Security. It
+   only shows up there after Xcode has seen the phone.
 3. In Xcode, pick your team under Signing & Capabilities for both Blindern and
    Widgets, choose the phone at the top, and press Run.
 4. The first time, trust yourself on the phone, under Settings, General, VPN &

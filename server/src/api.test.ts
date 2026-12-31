@@ -45,6 +45,12 @@ test("login gives a token that works until logout", async () => {
   assert.equal((await get("/me", token)).status, 401)
 })
 
+test("the login form works below a path, as on foreningenbs.no", async () => {
+  const page = await (await fetch(`${base}/login?code_challenge=c&state=s`)).text()
+  const action = page.match(/<form[^>]* action="([^"]*)"/)![1]!
+  assert.equal(new URL(action, "https://foreningenbs.no/app-test/login").pathname, "/app-test/login")
+})
+
 test("a code works once, and only with the right verifier", async () => {
   assert.equal((await exchange(await code("anna"), "wrong")).status, 400)
   const once = await code("anna")

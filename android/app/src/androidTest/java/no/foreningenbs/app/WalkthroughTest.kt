@@ -64,6 +64,7 @@ class WalkthroughTest {
         find(By.text("Lagre som kontakt")).click()
         find(By.text("Camilla"))
         find(By.text("Testesen"))
+        find(By.textContains("4700001003"))
         shot("11-ny-kontakt")
     }
 
