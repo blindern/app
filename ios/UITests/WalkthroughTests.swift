@@ -1,0 +1,117 @@
+import XCTest
+
+/// Needs the test server: `cd server && pnpm start`.
+@MainActor
+final class WalkthroughTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        try await setClock("2027-01-06T17:06")
+        app.launch()
+    }
+
+    func testWalkthrough() async throws {
+        XCTAssert(app.staticTexts["Tartiflett"].waitForExistence(timeout: 15))
+        shot("1 I dag")
+
+        app.tabBars.buttons["Plan"].tap()
+        XCTAssert(app.navigationBars["Plan"].waitForExistence(timeout: 5))
+        shot("2 Plan")
+
+        app.tabBars.buttons["Vaskeri"].tap()
+        logInIfNeeded()
+        XCTAssert(app.staticTexts["18.00"].waitForExistence(timeout: 15))
+        shot("4 Vaskeri")
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '22.00'")).firstMatch.tap()
+        XCTAssert(app.buttons["Bestill 1 maskin"].waitForExistence(timeout: 5))
+        shot("5 Bestill")
+        app.buttons["Bestill 1 maskin"].tap()
+        let mine = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Din, tørk 23.00'")).firstMatch
+        XCTAssert(mine.waitForExistence(timeout: 10))
+        shot("6 Bestilt")
+
+        app.tabBars.buttons["I dag"].tap()
+        XCTAssert(app.staticTexts["Vasketid i dag 22.00"].waitForExistence(timeout: 5))
+        shot("7 I dag med vasketid")
+
+        try await setClock("2027-01-06T22:02")
+        app.swipeDown()
+        app.terminate()
+        app.launch()
+        XCTAssert(app.buttons["Jeg er her"].waitForExistence(timeout: 15))
+        shot("8 Vasketiden er nå")
+        app.buttons["Jeg er her"].tap()
+        XCTAssert(app.staticTexts["Vasker nå, til 23.00"].waitForExistence(timeout: 10))
+
+        app.tabBars.buttons["Beboere"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssert(search.waitForExistence(timeout: 10))
+        XCTAssert(app.staticTexts["Bjørn Prøve"].waitForExistence(timeout: 10))
+        shot("9 Beboere")
+        search.tap()
+        search.typeText("uka")
+        XCTAssert(app.staticTexts["Bjørn Prøve"].waitForNonExistence(timeout: 5))
+        app.staticTexts["Camilla Testesen"].tap()
+        XCTAssert(app.buttons["Lagre som kontakt"].waitForExistence(timeout: 5))
+        shot("10 Beboer")
+        app.buttons["Lagre som kontakt"].tap()
+        XCTAssert(app.textFields.firstMatch.waitForExistence(timeout: 10))
+        let values = app.textFields.allElementsBoundByIndex.compactMap { $0.value as? String }
+        XCTAssert(values.contains("Camilla") && values.contains("Testesen"), "\(values)")
+        XCTAssert(values.contains { $0.filter(\.isNumber) == "4700001003" }, "\(values)")
+        shot("11 Ny kontakt")
+    }
+
+    func testReminders() async throws {
+        allowNotifications()
+        app.buttons["Innstillinger"].tap()
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Middagen slutter snart'")).firstMatch
+        XCTAssert(toggle.waitForExistence(timeout: 5))
+        if toggle.value as? String == "0" { toggle.switches.firstMatch.tap() }
+        allowNotifications()
+        shot("12 Innstillinger")
+        app.buttons["Ferdig"].tap()
+
+        try await setClock("2027-01-06T16:59:30")
+        app.terminate()
+        app.launch()
+        let banner = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Middagen slutter 17.30'")).firstMatch
+        XCTAssert(banner.waitForExistence(timeout: 50))
+        shot("13 Påminnelse")
+    }
+
+    private func allowNotifications() {
+        let allow = springboard.alerts.buttons.element(boundBy: 1)
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+    }
+
+    private func logInIfNeeded() {
+        guard app.buttons["Logg inn"].waitForExistence(timeout: 3) else { return }
+        shot("3 Logg inn")
+        app.buttons["Logg inn"].tap()
+        let allow = springboard.alerts.buttons.element(boundBy: 1)
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        let anna = app.webViews.buttons["Anna Eksempel"]
+        XCTAssert(anna.waitForExistence(timeout: 20))
+        shot("3b Testinnlogging")
+        anna.tap()
+    }
+
+    private func setClock(_ time: String) async throws {
+        var request = URLRequest(url: URL(string: "http://localhost:8787/test/clock")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"time":"\#(time)","reset":\#(time.hasSuffix("17:06"))}"#.utf8)
+        _ = try await URLSession.shared.data(for: request)
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
