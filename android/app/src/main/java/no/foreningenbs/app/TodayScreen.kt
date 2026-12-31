@@ -171,7 +171,6 @@ private val shortcuts = listOf(
     Shortcut("Internsiden", R.drawable.ic_lock, "https://foreningenbs.no/intern/"),
     Shortcut("Wiki", R.drawable.ic_menu_book, "https://foreningenbs.no/confluence/"),
     Shortcut("Småbruket", R.drawable.ic_cottage, "https://foreningenbs.no/smaabruket/"),
-    Shortcut("Slack", R.drawable.ic_forum, "https://foreningenbs.no/slack/"),
 )
 
 @Composable

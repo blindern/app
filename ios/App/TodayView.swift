@@ -150,7 +150,6 @@ struct LinksCard: View {
         ("Internsiden", "lock", "https://foreningenbs.no/intern/"),
         ("Wiki", "book", "https://foreningenbs.no/confluence/"),
         ("Småbruket", "tree", "https://foreningenbs.no/smaabruket/"),
-        ("Slack", "bubble.left.and.bubble.right", "https://foreningenbs.no/slack/"),
     ]
 
     var body: some View {
