@@ -18,6 +18,7 @@ final class WalkthroughTests: XCTestCase {
 
         app.tabBars.buttons["Plan"].tap()
         XCTAssert(app.navigationBars["Plan"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Tartiflett"].waitForExistence(timeout: 5))
         shot("2 Plan")
 
         app.tabBars.buttons["Vaskeri"].tap()

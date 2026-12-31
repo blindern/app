@@ -28,7 +28,7 @@ enum Reminders {
             switch self {
             case .closing: "30 minutter før, mandag til fredag"
             case .dinner: "Klokka 14 når det er middag"
-            case .event: "Klokka 12 samme dag"
+            case .event: "Klokka 12 samme dag, eller en time før hvis det starter tidlig"
             case .laundry: "Kvelden før, 30 minutter før, når timen starter og når vasken er ferdig"
             }
         }
@@ -57,8 +57,10 @@ enum Reminders {
             }
             if kinds.contains(.event) {
                 for event in day.events where event.from == day.date {
+                    let noon = day.time("12:00")
+                    let hourBefore = event.time.map { day.time($0).addingTimeInterval(-3600) } ?? noon
                     all.append(Reminder(
-                        id: "event/\(day.date)/\(event.title)", date: day.time("12:00"),
+                        id: "event/\(day.date)/\(event.title)", date: min(noon, hourBefore),
                         title: event.title,
                         body: [event.time.map { "I dag \($0.asClock)" } ?? "I dag", event.place]
                             .compactMap(\.self).joined(separator: ", ")))
@@ -114,6 +116,11 @@ enum Reminders {
                 identifier: reminder.id, content: content,
                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
         }
+    }
+
+    /// The buttons on them would act for whoever logs in next.
+    static func removeShown() {
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
 
     static func show(title: String, body: String) {

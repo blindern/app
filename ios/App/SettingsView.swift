@@ -26,9 +26,9 @@ struct SettingsView: View {
                     }
                 }
                 .listRowBackground(Color.card)
-                if let me = model.me {
+                if model.isLoggedIn {
                     Section("Konto") {
-                        LabeledContent("Innlogget som", value: me.name)
+                        if let me = model.me { LabeledContent("Innlogget som", value: me.name) }
                         Button("Logg ut") { Task { await model.logout() } }.foregroundStyle(Color.rose)
                     }
                     .listRowBackground(Color.card)

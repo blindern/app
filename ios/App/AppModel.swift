@@ -71,8 +71,9 @@ final class AppModel {
     }
 
     func logout() async {
-        try? await api.logout()
+        let api = api
         forgetUser()
+        try? await api.logout()
     }
 
     @discardableResult
@@ -128,6 +129,7 @@ final class AppModel {
         isLoggedIn = false
         me = nil
         bookings = []
+        Reminders.removeShown()
         updateReminders()
     }
 }

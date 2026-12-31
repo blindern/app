@@ -66,6 +66,18 @@ func widgetSaysWhenDinnerIs(time: String, short: String) {
     #expect(Reminders.plan(week, bookings: [], now: at("2027-01-06", "16:00"), kinds: []).isEmpty)
 }
 
+@Test func earlyEventsAreRemindedBeforeTheyStart() {
+    let event = { Event(title: "Tur", place: nil, info: nil, from: "2027-01-06", to: "2027-01-06", time: $0, endTime: nil) }
+    let time = { (start: String) in
+        Reminders.plan(
+            Plan(days: [day("2027-01-06", [], events: [event(start)])]), bookings: [],
+            now: at("2027-01-06", "06:00"), kinds: [.event]
+        ).map(\.date)
+    }
+    #expect(time("09:00") == [at("2027-01-06", "08:00")])
+    #expect(time("19:00") == [at("2027-01-06", "12:00")])
+}
+
 @Test func laundryRemindersChangeAfterCheckIn() {
     let booking = { Booking(room: "nordfloy", start: "2027-01-07T18", machines: 2, dryers: 2, checkedIn: $0) }
     let now = at("2027-01-06", "16:00")
