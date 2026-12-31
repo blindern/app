@@ -103,12 +103,14 @@ object Reminders {
         Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     fun schedule(context: Context, plan: Plan?, bookings: List<Booking>) {
+        // An alarm can be late, and the new list only has what comes after now.
+        showDue(context)
         val kinds = ReminderKind.entries.filter { it.isOn }.toSet()
         save(planReminders(plan, bookings, Clock.now(), kinds).take(100))
         setAlarm(context)
     }
 
-    fun setAlarm(context: Context) {
+    private fun setAlarm(context: Context) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val intent = PendingIntent.getBroadcast(
             context, 0, Intent(context, ReminderReceiver::class.java),

@@ -1,6 +1,7 @@
 package no.foreningenbs.app
 
 import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -69,6 +70,7 @@ class WalkthroughTest {
     fun reminder() {
         device.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         device.executeShellCommand("appops set ${context.packageName} SCHEDULE_EXACT_ALARM allow")
+        NotificationManagerCompat.from(context).cancelAll()
         ReminderKind.entries.forEach { it.isOn = it == ReminderKind.Closing }
         setClock("2027-01-06T16:59:40", reset = true)
         launch()
