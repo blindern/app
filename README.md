@@ -66,6 +66,9 @@ must be installed again.
 4. The first time, trust yourself on the phone, under Settings, General, VPN &
    Device Management.
 
+An app ID belongs to the first team that uses it. If Xcode says it isn't
+available, change `APP_ID[sdk=iphoneos*]` in `project.yml` and run `xcodegen`.
+
 `xcodegen` forgets the team, unless you set `DEVELOPMENT_TEAM` to its ID first.
 The app on the phone uses the test server at foreningenbs.no.
 

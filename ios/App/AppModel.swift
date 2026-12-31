@@ -33,8 +33,9 @@ final class AppModel {
         }
         if isLoggedIn {
             await attempt(silent: true) {
+                let token = Keychain.token
                 let me = try await self.api.me()
-                if self.isLoggedIn { self.me = me }
+                if Keychain.token == token { self.me = me }
                 try await self.saveBookings(self.api.bookings)
             }
         }
@@ -94,6 +95,7 @@ final class AppModel {
     /// Shows what went wrong, and logs out when the server no longer knows us.
     @discardableResult
     func attempt(silent: Bool = false, _ work: () async throws -> Void) async -> Bool {
+        let token = Keychain.token
         do {
             try await work()
             return true
@@ -103,6 +105,8 @@ final class AppModel {
             return false
         } catch let error as APIError {
             let isLoggedOut = ["unauthorized", "not_resident"].contains(error.code)
+            // The user can log out, and in again, while the request is on its way.
+            if isLoggedOut, Keychain.token != token { return false }
             if isLoggedOut { forgetUser() }
             if isLoggedOut || !silent { self.error = error.message }
         } catch {
@@ -111,10 +115,10 @@ final class AppModel {
         return false
     }
 
-    /// The user can log out while the request is on its way.
     private func saveBookings(_ load: () async throws -> [Booking]) async throws {
+        let token = Keychain.token
         let bookings = try await load()
-        if isLoggedIn { self.bookings = bookings }
+        if Keychain.token == token { self.bookings = bookings }
     }
 
     private func changeLaundry(_ change: () async throws -> [Booking]) async -> Bool {
