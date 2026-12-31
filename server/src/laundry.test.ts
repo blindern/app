@@ -56,6 +56,8 @@ test("Vestfløy has one dryer too few, and 23 has none", () => {
   laundry.book("vestfloy", SIX, "ola", 3)
   laundry.book("vestfloy", SIX, "kari", 2)
   assert.equal(slot("vestfloy", SIX, "ola").mine!.dryers, 3)
+  assert.equal(slot("vestfloy", SIX, "per").dryers, 0)
+  assert.equal(slot("vestfloy", SIX, "kari").dryers, 1)
   assert.equal(slot("vestfloy", SIX, "kari").mine!.dryers, 1)
   laundry.book("nordfloy", "2027-01-06T23", "ola", 2)
   assert.equal(slot("nordfloy", "2027-01-06T23").mine!.dryers, 0)
@@ -72,6 +74,15 @@ test("unclaimed machines can be taken from five past", () => {
   assert.equal(slot("nordfloy", SIX, "per").unclaimed, 3)
   laundry.book("nordfloy", SIX, "per", 1)
   assert.equal(slot("nordfloy", SIX, "per").mine!.checkedIn, true)
+  laundry.checkIn("nordfloy", SIX, "ola")
+  assert.equal(slot("nordfloy", SIX, "ola").mine!.machines, 2)
+})
+
+test("the booking is gone when all its machines are taken", () => {
+  const { laundry, at } = setup()
+  laundry.book("nordfloy", SIX, "ola", 3)
+  at("2027-01-06T18:05")
+  laundry.book("nordfloy", SIX, "per", 5)
   assert.throws(() => laundry.checkIn("nordfloy", SIX, "ola"), code("not_found"))
 })
 

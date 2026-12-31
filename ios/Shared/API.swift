@@ -35,6 +35,7 @@ struct LaundryRoom: Codable, Hashable, Identifiable, Sendable {
         let start: String
         let free: Int
         let unclaimed: Int
+        let dryers: Int
         let mine: Booking?
         var id: String { start }
         var date: Date { Oslo.date(hour: start) ?? .distantPast }
@@ -151,7 +152,7 @@ enum PlanFile {
 
     static func refresh() async throws -> Plan {
         #if DEBUG
-        try await API().syncClock()
+        try? await API().syncClock()
         #endif
         let plan = try await API().plan(from: Clock.now, days: 180)
         try JSONEncoder().encode(plan).write(to: url, options: .atomic)

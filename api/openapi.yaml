@@ -220,11 +220,12 @@ components:
           type: array
           items:
             type: object
-            required: [start, free, unclaimed, mine]
+            required: [start, free, unclaimed, dryers, mine]
             properties:
               start: { type: string }
               free: { type: integer, description: "Not taken in this room, including the unclaimed. The limit of five per person comes on top" }
               unclaimed: { type: integer, description: "Booked by others, but not claimed by five past" }
+              dryers: { type: integer, description: "Dryers you can get in the following hour, own ones included" }
               mine: { anyOf: [{ $ref: "#/components/schemas/Booking" }, { type: "null" }] }
     Booking:
       type: object

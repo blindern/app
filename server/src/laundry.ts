@@ -33,6 +33,8 @@ export interface Slot {
   free: number
   /** Booked by others, but not claimed in time, so anyone can take them now. */
   unclaimed: number
+  /** Dryers you can get in the following hour, own ones included. */
+  dryers: number
   mine: OwnBooking | null
 }
 
@@ -162,6 +164,7 @@ export class Laundry {
           : this.at(room.id, start)
               .filter((b) => !b.checkedIn && b !== own)
               .reduce((sum, b) => sum + b.machines, 0),
+      dryers: this.dryersLeft(room.id, start, own),
       mine: own && !this.isDone(own) ? this.own(own) : null,
     }
   }
@@ -172,24 +175,21 @@ export class Laundry {
       room,
       start,
       machines,
-      dryers: this.dryers(booking),
+      dryers: Math.min(machines, this.dryersLeft(room, start, booking)),
       checkedIn,
     }
   }
 
   /** Dryers follow the wash one hour later, first booked first served. */
-  private dryers(booking: Booking) {
-    if (parse(booking.start).hour === LAST_HOUR) return 0
-    const room = rooms.find((r) => r.id === booking.room)!
-    let left: number = room.dryers
-    const noShows = this.isPastClaim(booking.start)
-    for (const b of this.at(booking.room, booking.start)) {
-      if (noShows && !b.checkedIn && b !== booking) continue
-      const given = Math.min(left, b.machines)
-      if (b === booking) return given
-      left -= given
-    }
-    return 0
+  private dryersLeft(roomId: string, start: string, own?: Booking) {
+    if (parse(start).hour === LAST_HOUR) return 0
+    const bookings = this.at(roomId, start)
+    const before = own ? bookings.slice(0, bookings.indexOf(own)) : bookings
+    const claimedOnly = this.isPastClaim(start)
+    const taken = before
+      .filter((b) => b.checkedIn || !claimedOnly)
+      .reduce((sum, b) => sum + b.machines, 0)
+    return Math.max(0, rooms.find((r) => r.id === roomId)!.dryers - taken)
   }
 
   private taken(roomId: string, start: string, except?: Booking) {
@@ -199,17 +199,13 @@ export class Laundry {
       .reduce((sum, b) => sum + b.machines, 0)
   }
 
-  /** Removes unclaimed bookings that no longer fit after someone took over. */
+  /** Unclaimed bookings keep the machines that are left after someone took over. */
   private dropOvertaken(room: Room, start: string) {
     if (!this.isPastClaim(start)) return
     const left = room.washers - this.taken(room.id, start)
-    this.bookings = this.bookings.filter(
-      (b) =>
-        b.room !== room.id ||
-        b.start !== start ||
-        b.checkedIn ||
-        b.machines <= left,
-    )
+    for (const b of this.at(room.id, start))
+      if (!b.checkedIn) b.machines = Math.min(b.machines, left)
+    this.bookings = this.bookings.filter((b) => b.machines > 0)
   }
 
   private at(roomId: string, start: string) {

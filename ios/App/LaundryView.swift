@@ -238,11 +238,17 @@ private struct BookingSheet: View {
     }
 
     private var rules: String {
-        let isLast = Oslo.calendar.component(.hour, from: slot.date) == 23
-        let dryers = isLast
-            ? "Vaskeriet stenger 00.00, så tørk følger ikke med."
-            : "Tørk \(clock(1, 0))–\(clock(2, 0)) følger med."
-        return "\(dryers) Start maskinen innen \(clock(0, 10)). Etter \(clock(0, 5)) kan andre kapre den."
+        let dryers = min(machines, slot.dryers)
+        let drying = if Oslo.calendar.component(.hour, from: slot.date) == 23 {
+            "Vaskeriet stenger 00.00, så tørk følger ikke med."
+        } else if dryers == 0 {
+            "Det er ingen tørketromler igjen til denne timen."
+        } else if dryers < machines {
+            "Bare \(dryers == 1 ? "1 tørketrommel" : "\(dryers) tørketromler") \(clock(1, 0))–\(clock(2, 0)) følger med."
+        } else {
+            "Tørk \(clock(1, 0))–\(clock(2, 0)) følger med."
+        }
+        return "\(drying) Start maskinen innen \(clock(0, 10)). Etter \(clock(0, 5)) kan andre kapre den."
     }
 
     private func clock(_ hours: Double, _ minutes: Double) -> String {
