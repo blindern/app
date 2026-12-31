@@ -2,6 +2,7 @@
   "name": "app-test-server",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.1.0",
   "scripts": {
     "start": "node src/index.ts",
     "test": "node --test",
