@@ -1,0 +1,72 @@
+name: Blindern
+options:
+  bundleIdPrefix: no.foreningenbs
+  deploymentTarget: { iOS: "18.0" }
+  developmentLanguage: nb
+settings:
+  SWIFT_VERSION: "6.0"
+  TARGETED_DEVICE_FAMILY: "1"
+  MARKETING_VERSION: "0.1"
+  CURRENT_PROJECT_VERSION: "1"
+  API_URL: http:/$()/localhost:8787
+targets:
+  Blindern:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies: [{ target: Widgets }]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: no.foreningenbs.app
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Blindern
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [nb]
+        APIURL: $(API_URL)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        UILaunchScreen: { UIColorName: Wall }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [no.foreningenbs.app.refresh]
+        NSContactsUsageDescription: Brukes når du lagrer en beboer som kontakt.
+    entitlements:
+      path: App/Blindern.entitlements
+      properties:
+        com.apple.security.application-groups: [group.no.foreningenbs.app]
+  Widgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: no.foreningenbs.app.widgets }
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Blindern
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        APIURL: $(API_URL)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Widgets/Widgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.no.foreningenbs.app]
+  Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Blindern }]
+    settings: { GENERATE_INFOPLIST_FILE: true }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: Blindern }]
+    settings: { GENERATE_INFOPLIST_FILE: true }
+schemes:
+  Blindern:
+    build: { targets: { Blindern: all } }
+    test: { targets: [Tests, UITests] }
