@@ -37,6 +37,10 @@ curl -d '{"time": null, "reset": true}' localhost:8787/test/clock
 
 `reset` makes new laundry bookings around the time you set.
 
+The same server runs at https://foreningenbs.no/app-test/ on the real time, so
+that phones can reach it. Pushing a change in `server/` deploys it, which logs
+everyone out and makes new bookings.
+
 ## iPhone
 
 Needs Xcode and `brew install xcodegen`.

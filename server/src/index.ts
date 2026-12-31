@@ -112,7 +112,7 @@ const loginPage = (challenge: string, state: string) => `<!doctype html><html la
 <meta name="viewport" content="width=device-width"><title>Testinnlogging</title>
 <style>body{font:17px system-ui;background:#fff4da;color:#271c18;margin:24px}button{font:inherit;display:block;width:100%;text-align:left;padding:14px;margin:8px 0;border:0;border-radius:12px;background:#fffdf7;color:inherit}</style>
 <h1>Testinnlogging</h1><p>Her kommer den vanlige innloggingen. Velg en oppdiktet beboer:</p>
-<form method="post" action="/login"><input type="hidden" name="code_challenge" value="${escape(challenge)}"><input type="hidden" name="state" value="${escape(state)}">
+<form method="post" action="login"><input type="hidden" name="code_challenge" value="${escape(challenge)}"><input type="hidden" name="state" value="${escape(state)}">
 ${[...residents.slice(0, 5), movedOut].map((r) => `<button name="username" value="${r.username}">${r.name}</button>`).join("")}</form></html>`
 
 type Context = {
@@ -188,6 +188,7 @@ const routes: [string, string, (c: Context) => unknown][] = [
     laundry.checkIn(params.room!, params.start!, currentUser(request).username)],
   ["GET", "/test/clock", () => ({ time: now().toString({ smallestUnit: "second" }) })],
   ["POST", "/test/clock", async ({ request }) => {
+    if (process.env.TEST_CLOCK === "off") throw new HttpError(403, "locked", "Klokka er låst på denne serveren.")
     const { time, reset } = await body(request)
     if (time === null) offset = new Temporal.Duration()
     else if (time !== undefined) setClock(String(time))
