@@ -143,7 +143,7 @@ struct API: Sendable {
 /// The last plan we got, shared by the app and the widgets, so both work offline.
 enum PlanFile {
     private static let url = FileManager.default
-        .containerURL(forSecurityApplicationGroupIdentifier: "group.no.foreningenbs.app")!
+        .containerURL(forSecurityApplicationGroupIdentifier: Shared.group)!
         .appending(path: "plan.json")
 
     static func load() -> Plan? {

@@ -53,6 +53,22 @@ open Blindern.xcodeproj
 
 Start the test server before you run the app or its UI tests in a simulator.
 
+### On your own iPhone
+
+A free Apple ID is enough, but the app then stops working after seven days and
+must be installed again.
+
+1. Add your Apple ID in Xcode, under Settings, Accounts.
+2. Connect the phone by cable, and turn on Developer Mode on it, under Settings,
+   Privacy & Security.
+3. In Xcode, pick your team under Signing & Capabilities for both Blindern and
+   Widgets, choose the phone at the top, and press Run.
+4. The first time, trust yourself on the phone, under Settings, General, VPN &
+   Device Management.
+
+`xcodegen` forgets the team, unless you set `DEVELOPMENT_TEAM` to its ID first.
+The app on the phone uses the test server at foreningenbs.no.
+
 ## Android
 
 Needs JDK 21 and the Android SDK, with `ANDROID_HOME` set. Android Studio brings
@@ -68,6 +84,21 @@ adb reverse tcp:8787 tcp:8787
 `adb reverse` lets the emulator or phone reach the test server on your
 computer. The last command runs the UI tests too, and they need Chrome to be
 past its welcome screen.
+
+### On your own Android phone
+
+Open the [latest release](https://github.com/blindern/app/releases/latest) on the
+phone, download the APK and open it. It uses the test server at foreningenbs.no.
+
+To make a new one:
+
+```sh
+./gradlew assembleDebug -PapiUrl=https://foreningenbs.no/app-test
+gh release create <name> app/build/outputs/apk/debug/app-debug.apk
+```
+
+It is signed with the debug key on your computer. A phone only updates the app
+from the same key, so with another one you must remove the app first.
 
 ## Laundry rules
 

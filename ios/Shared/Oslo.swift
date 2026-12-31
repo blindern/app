@@ -58,7 +58,8 @@ extension String {
 }
 
 enum Shared {
-    nonisolated(unsafe) static let defaults = UserDefaults(suiteName: "group.no.foreningenbs.app")!
+    static let group = Bundle.main.object(forInfoDictionaryKey: "AppGroup") as! String
+    nonisolated(unsafe) static let defaults = UserDefaults(suiteName: group)!
 }
 
 enum Clock {
