@@ -1,0 +1,237 @@
+openapi: 3.1.0
+info:
+  title: API for the resident app
+  version: 0.1.0
+  description: |
+    Implemented by `server/` for testing, and later by the internal site.
+
+    All times are wall clock time in Oslo, without an offset.
+    Everything under /residents and /laundry requires that the user lives in
+    the house now, checked on every request. Without a valid token the answer
+    is 401 with code `unauthorized`, and for others than residents 403 with
+    code `not_resident`. The apps log out on these codes.
+security:
+  - token: []
+paths:
+  /plan:
+    get:
+      summary: Meals, menu and events, day by day
+      security: []
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Every day in the period
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days]
+                properties:
+                  days: { type: array, items: { $ref: "#/components/schemas/Day" } }
+        "400": { $ref: "#/components/responses/Error" }
+  /login:
+    get:
+      summary: Login page, opened in the system browser
+      description: Ends with a redirect to `no.foreningenbs.app://login?code=…&state=…`.
+      security: []
+      parameters:
+        - { name: code_challenge, in: query, required: true, description: "Base64url of SHA-256 of the verifier", schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: HTML }
+  /token:
+    post:
+      summary: Trade the code from the login for a token
+      description: The code works once and expires after a minute. The token belongs to one device.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, code_verifier]
+              properties:
+                code: { type: string }
+                code_verifier: { type: string }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema: { type: object, required: [token], properties: { token: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /logout:
+    post:
+      summary: Revoke the token
+      responses: { "204": { description: Done } }
+  /me:
+    get:
+      responses:
+        "200":
+          description: The logged in user
+          content: { application/json: { schema: { $ref: "#/components/schemas/Resident" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /residents:
+    get:
+      summary: Those who live in the house now
+      responses:
+        "200":
+          description: All of them
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [residents]
+                properties:
+                  residents: { type: array, items: { $ref: "#/components/schemas/Resident" } }
+  /laundry:
+    get:
+      summary: Hours that can still be used on a date, and own bookings
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Both laundry rooms
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rooms]
+                properties:
+                  rooms: { type: array, items: { $ref: "#/components/schemas/LaundryRoom" } }
+        "400": { $ref: "#/components/responses/Error" }
+  /laundry/mine:
+    get:
+      summary: Own bookings, until the dryers are done
+      responses:
+        "200":
+          description: Earliest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bookings]
+                properties:
+                  bookings: { type: array, items: { $ref: "#/components/schemas/Booking" } }
+  /laundry/{room}/{start}/booking:
+    parameters:
+      - $ref: "#/components/parameters/room"
+      - $ref: "#/components/parameters/start"
+    put:
+      summary: Book, change the number of machines, or take over unclaimed machines
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [machines]
+              properties: { machines: { type: integer, minimum: 1, maximum: 5 } }
+      responses:
+        "204": { description: Done }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Give the machines back, until you have said that you are there
+      responses:
+        "204": { description: Done }
+        "409": { $ref: "#/components/responses/Error" }
+  /laundry/{room}/{start}/check-in:
+    parameters:
+      - $ref: "#/components/parameters/room"
+      - $ref: "#/components/parameters/start"
+    post:
+      summary: Say that you are there, so that no one takes over
+      responses:
+        "204": { description: Done }
+        "409": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+  parameters:
+    room: { name: room, in: path, required: true, schema: { type: string, enum: [vestfloy, nordfloy] } }
+    start: { name: start, in: path, required: true, schema: { type: string, examples: ["2027-01-07T18"] } }
+  responses:
+    Error:
+      description: The message is Norwegian and can be shown to the user
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message]
+            properties:
+              code: { type: string }
+              message: { type: string }
+  schemas:
+    Day:
+      type: object
+      required: [date, meals, dishes, text, events]
+      properties:
+        date: { type: string, format: date }
+        meals:
+          description: Empty when the kitchen is closed
+          type: array
+          items:
+            type: object
+            required: [kind, name, from, to, closes]
+            properties:
+              kind: { type: string, enum: [breakfast, dinner, packed, supper] }
+              name: { type: string }
+              from: { type: string, examples: ["15:00"] }
+              to: { type: string, examples: ["17:30"] }
+              closes: { type: string, description: When the dining hall is emptied, examples: ["18:00"] }
+        dishes: { type: array, items: { type: string } }
+        text: { type: string }
+        events:
+          description: On each date it lasts, and on each date it is repeated
+          type: array
+          items:
+            type: object
+            required: [title, place, info, from, to, time, endTime]
+            properties:
+              title: { type: string }
+              place: { type: [string, "null"] }
+              info: { type: [string, "null"] }
+              from: { type: string, format: date }
+              to: { type: string, format: date }
+              time: { type: [string, "null"], description: Null when only the date is known }
+              endTime: { type: [string, "null"], description: On the date in `to` }
+    Resident:
+      type: object
+      required: [username, name, phone, groups]
+      properties:
+        username: { type: string }
+        name: { type: string }
+        phone: { type: [string, "null"] }
+        groups: { type: array, items: { type: string } }
+    LaundryRoom:
+      type: object
+      required: [id, name, washers, dryers, slots]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        washers: { type: integer }
+        dryers: { type: integer }
+        slots:
+          type: array
+          items:
+            type: object
+            required: [start, free, unclaimed, mine]
+            properties:
+              start: { type: string }
+              free: { type: integer, description: "Not taken in this room, including the unclaimed. The limit of five per person comes on top" }
+              unclaimed: { type: integer, description: "Booked by others, but not claimed by five past" }
+              mine: { anyOf: [{ $ref: "#/components/schemas/Booking" }, { type: "null" }] }
+    Booking:
+      type: object
+      required: [room, start, machines, dryers, checkedIn]
+      properties:
+        room: { type: string }
+        start: { type: string }
+        machines: { type: integer }
+        dryers: { type: integer, description: Dryers in the following hour }
+        checkedIn: { type: boolean }
