@@ -30,6 +30,7 @@ object AppModel {
         private set
     var isLoggedIn by mutableStateOf(false)
         private set
+    private var bookingsVersion = 0
 
     fun load() {
         if (plan == null) {
@@ -51,13 +52,13 @@ object AppModel {
             val token = Store.token
             val user = Api.me()
             if (Store.token == token) me = user
-            saveBookings(Api::bookings)
+            loadBookings()
         }
         updateReminders(context)
     }
 
     fun updateReminders(context: Context) {
-        Reminders.schedule(context, plan, bookings)
+        Reminders.update(context, plan, bookings)
     }
 
     suspend fun finishLogin(context: Context, callback: Uri) {
@@ -106,23 +107,29 @@ object AppModel {
         return false
     }
 
-    private suspend fun saveBookings(load: suspend () -> List<Booking>) {
-        val token = Store.token
-        val loaded = load()
-        if (Store.token == token) saveBookings(loaded)
+    /** The answer is old if the bookings changed while it was on its way. */
+    private suspend fun loadBookings() {
+        val version = bookingsVersion
+        val loaded = Api.bookings()
+        if (version == bookingsVersion) saveBookings(loaded)
     }
 
     /** Kept between launches, since the laundry rooms are in the basement. */
     private fun saveBookings(bookings: List<Booking>) {
+        bookingsVersion++
         this.bookings = bookings
         Store.bookings = bookings
     }
 
     /** Leaving the screen must not stop it halfway, with old bookings and reminders. */
     private suspend fun changeLaundry(context: Context, change: suspend () -> List<Booking>) = withContext(NonCancellable) {
-        val done = attempt(context) { saveBookings(change) }
+        val token = Store.token
+        val done = attempt(context) {
+            val changed = change()
+            if (Store.token == token) saveBookings(changed)
+        }
         // Someone else may have taken the machines.
-        if (!done && isLoggedIn) attempt(context, silent = true) { saveBookings(Api::bookings) }
+        if (!done && isLoggedIn) attempt(context, silent = true) { loadBookings() }
         updateReminders(context)
         done
     }

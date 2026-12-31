@@ -18,8 +18,12 @@ final class AppModel {
     /// Kept between launches, since the laundry rooms are in the basement.
     private(set) var bookings = UserDefaults.standard.data(forKey: "bookings")
         .flatMap { try? JSONDecoder().decode([Booking].self, from: $0) } ?? [] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(bookings), forKey: "bookings") }
+        didSet {
+            bookingsVersion += 1
+            UserDefaults.standard.set(try? JSONEncoder().encode(bookings), forKey: "bookings")
+        }
     }
+    @ObservationIgnored private var bookingsVersion = 0
     private(set) var isLoggedIn = Keychain.token != nil
 
     var api: API { API(token: Keychain.token) }
@@ -36,7 +40,7 @@ final class AppModel {
                 let token = Keychain.token
                 let me = try await self.api.me()
                 if Keychain.token == token { self.me = me }
-                try await self.saveBookings(self.api.bookings)
+                try await self.loadBookings()
             }
         }
         updateReminders()
@@ -115,16 +119,21 @@ final class AppModel {
         return false
     }
 
-    private func saveBookings(_ load: () async throws -> [Booking]) async throws {
-        let token = Keychain.token
-        let bookings = try await load()
-        if Keychain.token == token { self.bookings = bookings }
+    /// The answer is old if the bookings changed while it was on its way.
+    private func loadBookings() async throws {
+        let version = bookingsVersion
+        let loaded = try await api.bookings()
+        if version == bookingsVersion { bookings = loaded }
     }
 
     private func changeLaundry(_ change: () async throws -> [Booking]) async -> Bool {
-        let done = await attempt { try await self.saveBookings(change) }
+        let token = Keychain.token
+        let done = await attempt {
+            let changed = try await change()
+            if Keychain.token == token { self.bookings = changed }
+        }
         // Someone else may have taken the machines.
-        if !done, isLoggedIn { await attempt(silent: true) { try await self.saveBookings(self.api.bookings) } }
+        if !done, isLoggedIn { await attempt(silent: true) { try await self.loadBookings() } }
         updateReminders()
         return done
     }
