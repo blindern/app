@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,13 +62,31 @@ fun LaundryScreen(modifier: Modifier) {
     val today = rememberNow().toLocalDate()
     var date by remember(today) { mutableStateOf(today) }
     var roomId by remember { mutableStateOf(Store.prefs.getString("laundryRoom", null) ?: "nordfloy") }
-    var rooms by remember(date, AppModel.isLoggedIn) { mutableStateOf<List<LaundryRoom>>(emptyList()) }
+    var shown by remember(AppModel.isLoggedIn) { mutableStateOf<Schedule?>(null) }
     var failed by remember(date) { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Slot?>(null) }
-    val room = rooms.find { it.id == roomId }
+    val list = rememberLazyListState()
+    val position = remember { HourPosition(list) }
+    val room = shown?.room(roomId)
+    val isCurrent = shown?.date == date
 
     suspend fun load() {
-        failed = !AppModel.attempt(context, silent = true) { rooms = Api.laundry(date) }
+        val day = date
+        val done = AppModel.attempt(context, silent = true) {
+            val rooms = Api.laundry(day)
+            if (day == date) {
+                val isNewDay = shown?.date != day
+                shown = Schedule(day, rooms)
+                if (isNewDay) position.restore(shown?.room(roomId)?.slots.orEmpty())
+            }
+        }
+        if (day == date) failed = !done
+    }
+
+    fun keepHour(change: () -> Unit) {
+        if (shown?.date == date) position.save(shown?.room(roomId)?.slots.orEmpty())
+        change()
+        if (shown?.date == date) position.restore(shown?.room(roomId)?.slots.orEmpty())
     }
 
     val lifecycle = LocalLifecycleOwner.current
@@ -79,31 +100,38 @@ fun LaundryScreen(modifier: Modifier) {
     }
 
     Refreshable(modifier, { if (AppModel.isLoggedIn) load() }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-            item { ScreenTitle("Vaskeri") }
-            if (!AppModel.isLoggedIn) {
-                item { LoginPrompt("Vasketider", "Logg inn for å se ledige maskiner og bestille.") }
-                return@LazyColumn
-            }
-            item {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(top = 16.dp)) {
+                ScreenTitle("Vaskeri")
+                if (!AppModel.isLoggedIn) {
+                    LoginPrompt("Vasketider", "Logg inn for å se ledige maskiner og bestille.")
+                    return@Column
+                }
                 val names = mapOf("vestfloy" to "Vestfløy", "nordfloy" to "Nordfløy")
                 Choice(names.keys.toList(), roomId, names::getValue) {
-                    roomId = it
+                    keepHour { roomId = it }
                     Store.prefs.edit { putString("laundryRoom", it) }
                 }
+                DayStrip(today, date) { keepHour { date = it } }
+                Dim("Prøveversjon: Bestillingene er ikke ekte ennå.", Modifier.padding(bottom = 10.dp))
             }
-            item { DayStrip(today, date) { date = it } }
-            item { Dim("Prøveversjon: Bestillingene er ikke ekte ennå.", Modifier.padding(bottom = 14.dp)) }
-            when {
-                room == null -> item {
-                    if (failed) Notice("Får ikke hentet vasketidene", "Dra ned for å prøve igjen.") else Loading()
-                }
-                room.slots.isEmpty() -> item { Notice("Ingen tider å bestille", "Velg en annen dag.") }
-                else -> item {
-                    CardColumn {
-                        room.slots.forEachIndexed { index, slot ->
+            if (AppModel.isLoggedIn) LazyColumn(
+                Modifier.fillMaxSize().alpha(if (isCurrent || failed) 1f else 0.5f), list,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            ) {
+                when {
+                    failed && !isCurrent -> item { Notice("Får ikke hentet vasketidene", "Dra ned for å prøve igjen.") }
+                    room == null -> item { Loading() }
+                    room.slots.isEmpty() -> item { Notice("Ingen tider å bestille", "Velg en annen dag.") }
+                    else -> itemsIndexed(room.slots, { _, slot -> slot.time.hour }) { index, slot ->
+                        val top = if (index == 0) 20.dp else 0.dp
+                        val bottom = if (index == room.slots.lastIndex) 20.dp else 0.dp
+                        Column(
+                            Modifier.clip(RoundedCornerShape(top, top, bottom, bottom))
+                                .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp),
+                        ) {
                             if (index > 0) HorizontalDivider()
-                            SlotRow(room, slot) { selected = slot }
+                            SlotRow(room, slot, isCurrent) { selected = slot }
                         }
                     }
                 }
@@ -112,6 +140,35 @@ fun LaundryScreen(modifier: Modifier) {
     }
     val slot = selected
     if (slot != null && room != null) BookingSheet(room, slot, today, { selected = null }) { load() }
+}
+
+private class Schedule(val date: LocalDate, private val rooms: List<LaundryRoom>) {
+    fun room(id: String) = rooms.find { it.id == id }
+}
+
+/** Keeps the same hour at the top when the room or day changes, as some days start later or end earlier. */
+private class HourPosition(private val list: LazyListState) {
+    private var hour: Int? = null
+    private var offset = 0
+
+    fun save(slots: List<Slot>) {
+        val top = slots.getOrNull(list.firstVisibleItemIndex)?.time?.hour ?: return
+        val wanted = hour
+        // This day doesn't reach the hour, so keep it for the next one.
+        if (wanted != null && (wanted < top && !list.canScrollBackward || wanted > top && !list.canScrollForward)) return
+        hour = top
+        offset = list.firstVisibleItemScrollOffset
+    }
+
+    fun restore(slots: List<Slot>) {
+        val wanted = hour ?: return
+        val index = slots.indexOfFirst { it.time.hour >= wanted }
+        when {
+            slots.isEmpty() -> return
+            index < 0 -> list.requestScrollToItem(slots.lastIndex)
+            else -> list.requestScrollToItem(index, if (slots[index].time.hour == wanted) offset else 0)
+        }
+    }
 }
 
 @Composable
@@ -137,11 +194,11 @@ private fun DayStrip(today: LocalDate, date: LocalDate, select: (LocalDate) -> U
     }
 
 @Composable
-private fun SlotRow(room: LaundryRoom, slot: Slot, open: () -> Unit) {
+private fun SlotRow(room: LaundryRoom, slot: Slot, isCurrent: Boolean, open: () -> Unit) {
     val mine = slot.mine
     val isOpen = slot.free > 0 || mine != null
     Row(
-        Modifier.fillMaxWidth().clickable(isOpen, onClick = open).heightIn(min = 64.dp).alpha(if (isOpen) 1f else 0.5f),
+        Modifier.fillMaxWidth().clickable(isOpen && isCurrent, onClick = open).heightIn(min = 64.dp).alpha(if (isOpen) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -159,7 +216,7 @@ private fun SlotRow(room: LaundryRoom, slot: Slot, open: () -> Unit) {
             )
         }
         if (slot.unclaimed > 0 && mine == null) {
-            Button(open) { Text("Kapre") }
+            Button(open, enabled = isCurrent) { Text("Kapre") }
         } else {
             Dots(room.washers, mine?.machines ?: 0, slot.free)
         }

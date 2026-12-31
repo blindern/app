@@ -5,8 +5,11 @@ struct LaundryView: View {
     @AppStorage("laundryRoom") private var roomID = "nordfloy"
     @State private var date = Oslo.calendar.startOfDay(for: Clock.now)
     @State private var rooms: [LaundryRoom] = []
+    @State private var roomsDate: Date?
     @State private var failed = false
     @State private var selected: LaundryRoom.Slot?
+    @State private var scroll = ScrollPosition()
+    @State private var hours = HourPosition()
 
     var body: some View {
         NavigationStack {
@@ -18,46 +21,50 @@ struct LaundryView: View {
                 }
             }
             .navigationTitle("Vaskeri")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .onChange(of: model.isLoggedIn) {
+            rooms = []
+            roomsDate = nil
         }
     }
 
     private var schedule: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                Picker("Vaskeri", selection: $roomID) {
-                    Text("Vestfløy").tag("vestfloy")
-                    Text("Nordfløy").tag("nordfloy")
-                }
-                .pickerStyle(.segmented)
-                DayStrip(date: $date)
-                Text("Prøveversjon: Bestillingene er ikke ekte ennå.").font(.footnote).foregroundStyle(Color.dim)
-                if let room {
+            Group {
+                if failed, !isCurrent {
+                    ContentUnavailableView(
+                        "Får ikke hentet vasketidene", systemImage: "wifi.slash",
+                        description: Text("Dra ned for å prøve igjen."))
+                } else if let room {
                     if room.slots.isEmpty {
                         Text("Ingen tider å bestille.").foregroundStyle(Color.dim).padding(.top, 40)
                     } else {
-                        LazyVStack(spacing: 0) {
+                        VStack(spacing: 0) {
                             ForEach(room.slots) { slot in
                                 SlotRow(room: room, slot: slot) { selected = slot }
                                 if slot.id != room.slots.last?.id { Divider().overlay(Color.line) }
                             }
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 4)
+                        .onGeometryChange(for: Double.self) { $0.size.height } action: { hours.listHeight = $0 }
+                        .padding(.horizontal, 16)
                         .background(Color.card, in: .rect(cornerRadius: 18))
+                        .disabled(!isCurrent)
+                        .opacity(isCurrent ? 1 : 0.5)
                     }
-                } else if failed {
-                    ContentUnavailableView(
-                        "Får ikke hentet vasketidene", systemImage: "wifi.slash",
-                        description: Text("Dra ned for å prøve igjen."))
                 } else {
                     ProgressView().padding(.top, 60)
                 }
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16).padding(.bottom, 24)
         }
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in hours.geometry = geometry }
         .refreshable { await load() }
+        .safeAreaInset(edge: .top, spacing: 0) { choices }
         .wall()
         .task(id: date) {
-            rooms = []
             while !Task.isCancelled {
                 await load()
                 try? await Task.sleep(for: .seconds(20))
@@ -70,18 +77,80 @@ struct LaundryView: View {
         }
     }
 
+    private var choices: some View {
+        VStack(spacing: 10) {
+            Picker("Vaskeri", selection: Binding { roomID } set: { id in keepHour { roomID = id } }) {
+                Text("Vestfløy").tag("vestfloy")
+                Text("Nordfløy").tag("nordfloy")
+            }
+            .pickerStyle(.segmented)
+            DayStrip(date: Binding { date } set: { day in keepHour { date = day } })
+            Text("Prøveversjon: Bestillingene er ikke ekte ennå.").font(.footnote).foregroundStyle(Color.dim)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 10)
+        .background(Color.wall)
+    }
+
     private var room: LaundryRoom? { rooms.first { $0.id == roomID } }
+
+    private var isCurrent: Bool { roomsDate == date }
 
     private func load() async {
         // The app can stay in memory past midnight.
         date = max(date, Oslo.calendar.startOfDay(for: Clock.now))
-        let date = date
+        let day = date
         let done = await model.attempt(silent: true) {
-            let rooms = try await model.api.laundry(on: date)
-            if date == self.date { self.rooms = rooms }
+            let loaded = try await model.api.laundry(on: day)
+            guard day == date else { return }
+            let isNewDay = !isCurrent
+            rooms = loaded
+            roomsDate = day
+            if isNewDay { restoreHour() }
         }
-        if !Task.isCancelled { failed = !done }
+        if !Task.isCancelled, day == date { failed = !done }
     }
+
+    private func keepHour(_ change: () -> Void) {
+        if isCurrent { hours.save(room) }
+        change()
+        if isCurrent { restoreHour() }
+    }
+
+    private func restoreHour() {
+        if let y = hours.offset(in: room) { scroll.scrollTo(y: y) }
+    }
+}
+
+/// Keeps the same hour at the top when the room or day changes, as some days start later or end earlier.
+private final class HourPosition {
+    var geometry: ScrollGeometry?
+    var listHeight = 0.0
+    private var rowHeight = 0.0
+    private var hour: Int?
+    private var offset = 0.0
+
+    func save(_ room: LaundryRoom?) {
+        guard let geometry, let slots = room?.slots, !slots.isEmpty, listHeight > 0 else { return }
+        rowHeight = listHeight / Double(slots.count)
+        let y = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        let end = geometry.contentSize.height - geometry.containerSize.height
+        let index = min(Int(y / rowHeight), slots.count - 1)
+        let top = slots[index].hour
+        // This day doesn't reach the hour, so keep it for the next one.
+        if let hour, (hour < top && y < 1) || (hour > top && y > end - 1) { return }
+        hour = top
+        offset = y - Double(index) * rowHeight
+    }
+
+    func offset(in room: LaundryRoom?) -> Double? {
+        guard let hour, let slots = room?.slots, !slots.isEmpty else { return nil }
+        let index = slots.firstIndex { $0.hour >= hour } ?? slots.count - 1
+        return Double(index) * rowHeight + (slots[index].hour == hour ? offset : 0)
+    }
+}
+
+private extension LaundryRoom.Slot {
+    var hour: Int { Oslo.calendar.component(.hour, from: date) }
 }
 
 private struct DayStrip: View {

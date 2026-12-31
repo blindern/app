@@ -5,12 +5,16 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.regex.Pattern
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +73,45 @@ class WalkthroughTest {
         shot("11-ny-kontakt")
     }
 
+    /** At 17.06, today starts at 17.00 and the last day ends there. */
+    @Test
+    fun laundryKeepsHour() {
+        setClock("2027-01-06T17:06", reset = true)
+        launch()
+        tab("Vaskeri")
+        logInIfNeeded()
+        find(By.text("Nordfløy")).click()
+        position("20.00")
+        day("fredag 8. januar")
+        position("20.00")
+
+        scroll(Direction.UP, 0.8f)
+        val noon = position("12.00")
+        val friday = rows()
+        shot("L1-fredag")
+        day("lørdag 9. januar")
+        assertEquals(noon, position("12.00"), 3f)
+        val nordfloy = rows()
+        assertNotEquals(friday, nordfloy)
+        find(By.text("Vestfløy")).click()
+        assertEquals(noon, position("12.00"), 3f)
+        assertNotEquals(nordfloy, rows())
+        shot("L2-lordag-i-vestfloy")
+        day("onsdag 6. januar")
+        assertTrue(device.wait(Until.gone(By.text("12.00")), WAIT))
+        find(By.text("Nordfløy")).click()
+        day("fredag 8. januar")
+        assertEquals(noon, position("12.00"), 3f)
+
+        scroll(Direction.DOWN, 3f)
+        val evening = position("22.00")
+        day("onsdag 13. januar")
+        assertTrue(device.wait(Until.gone(By.text("22.00")), WAIT))
+        shot("L3-siste-dag")
+        day("fredag 8. januar")
+        assertEquals(evening, position("22.00"), 3f)
+    }
+
     @Test
     fun reminder() {
         device.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
@@ -83,6 +126,20 @@ class WalkthroughTest {
         shot("13-paminnelse")
         device.pressBack()
         ReminderKind.entries.forEach { it.isOn = false }
+    }
+
+    private fun day(name: String) = find(By.desc(name)).click()
+
+    private fun scroll(direction: Direction, amount: Float) {
+        find(By.scrollable(true)).scroll(direction, amount, 1500)
+    }
+
+    private fun rows() = device.findObjects(By.text(Pattern.compile(".*ledige?|Fullt"))).map { it.text }
+
+    private fun position(time: String): Float {
+        find(By.text(time))
+        Thread.sleep(1000)
+        return find(By.text(time)).visibleBounds.top.toFloat()
     }
 
     private fun launch() {
