@@ -3,8 +3,7 @@ info:
   title: API for the resident app
   version: 0.1.0
   description: |
-    Implemented by the internal site, except for laundry, and by `server/` for
-    testing.
+    Implemented by the internal site, and by `server/` for testing.
 
     All times are wall clock time in Oslo, without an offset.
     Everything but /plan requires that the user is in the group `beboer` or
@@ -71,7 +70,7 @@ paths:
                   residents: { type: array, items: { $ref: "#/components/schemas/Resident" } }
   /laundry/rooms:
     get:
-      summary: Hours that can still be used in the coming week, those in use now, and own bookings
+      summary: Who has booked which machines, from the running hour to one week ahead
       responses:
         "200":
           description: Both laundry rooms
@@ -79,8 +78,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [rooms]
+                required: [notice, rooms]
                 properties:
+                  notice: { type: [string, "null"], description: "To show above the laundry rooms" }
                   rooms: { type: array, items: { $ref: "#/components/schemas/LaundryRoom" } }
   /laundry/mine:
     get:
@@ -92,7 +92,7 @@ paths:
       - $ref: "#/components/parameters/room"
       - $ref: "#/components/parameters/start"
     put:
-      summary: Book, change the number of machines, or take over unclaimed machines
+      summary: Set which machines you have in the hour, until ten past
       requestBody:
         required: true
         content:
@@ -100,21 +100,12 @@ paths:
             schema:
               type: object
               required: [machines]
-              properties: { machines: { type: integer, minimum: 1, maximum: 5 } }
+              properties: { machines: { type: array, items: { type: integer }, examples: [[1, 2]] } }
       responses:
         "200": { $ref: "#/components/responses/Bookings" }
         "409": { $ref: "#/components/responses/Error" }
     delete:
-      summary: Give the machines back, until you have said that you are there
-      responses:
-        "200": { $ref: "#/components/responses/Bookings" }
-        "409": { $ref: "#/components/responses/Error" }
-  /laundry/{room}/{start}/check-in:
-    parameters:
-      - $ref: "#/components/parameters/room"
-      - $ref: "#/components/parameters/start"
-    post:
-      summary: Say that you are there, so that no one takes over
+      summary: Give the machines back, until ten past
       responses:
         "200": { $ref: "#/components/responses/Bookings" }
         "409": { $ref: "#/components/responses/Error" }
@@ -189,41 +180,42 @@ components:
         name: { type: string }
         phone: { type: [string, "null"] }
         groups: { type: array, items: { type: string } }
+    Machine:
+      type: object
+      required: [number, fault]
+      properties:
+        number: { type: integer }
+        fault: { type: [string, "null"], description: "Set when it is out of order. Can be an empty text" }
     LaundryRoom:
       type: object
       required: [id, name, washers, dryers, slots]
       properties:
         id: { type: string }
         name: { type: string }
-        washers: { type: integer }
-        dryers: { type: integer }
+        washers: { type: array, items: { $ref: "#/components/schemas/Machine" } }
+        dryers: { type: array, items: { $ref: "#/components/schemas/Machine" } }
         slots:
           type: array
           items:
             type: object
-            required: [start, free, unclaimed, dryers, mine, bookings]
+            required: [start, open, bookings]
             properties:
               start: { type: string }
-              free: { type: integer, description: "Not taken in this room, including the unclaimed. The limit of five per person comes on top" }
-              unclaimed: { type: integer, description: "Booked by others, but not claimed by five past" }
-              dryers: { type: integer, description: "Dryers you can get in the following hour, own ones included" }
-              mine: { anyOf: [{ $ref: "#/components/schemas/Booking" }, { type: "null" }] }
+              open: { type: boolean, description: "False from ten past, when it can no longer be changed" }
               bookings:
-                description: Everyone who has booked, first booked first. No-shows are gone after ten past
+                description: In order of machine
                 type: array
                 items:
                   type: object
-                  required: [name, machines, checkedIn]
+                  required: [machine, name, mine]
                   properties:
+                    machine: { type: integer }
                     name: { type: string }
-                    machines: { type: integer }
-                    checkedIn: { type: boolean }
+                    mine: { type: boolean }
     Booking:
       type: object
-      required: [room, start, machines, dryers, checkedIn]
+      required: [room, start, machines]
       properties:
         room: { type: string }
         start: { type: string }
-        machines: { type: integer }
-        dryers: { type: integer, description: Dryers in the following hour }
-        checkedIn: { type: boolean }
+        machines: { type: array, items: { type: integer } }

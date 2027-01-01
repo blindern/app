@@ -76,9 +76,8 @@ object AppModel {
         if (done) refresh(context)
     }
 
-    suspend fun book(context: Context, id: String, machines: Int) = changeLaundry(context) { Api.book(id, machines) }
+    suspend fun book(context: Context, id: String, machines: List<Int>) = changeLaundry(context) { Api.book(id, machines) }
     suspend fun release(context: Context, id: String) = changeLaundry(context) { Api.release(id) }
-    suspend fun checkIn(context: Context, id: String) = changeLaundry(context) { Api.checkIn(id) }
 
     /** Shows what went wrong, and logs out when the server no longer knows us. */
     suspend fun attempt(context: Context, silent: Boolean = false, work: suspend () -> Unit): Boolean {

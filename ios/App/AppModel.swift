@@ -75,18 +75,13 @@ final class AppModel {
     }
 
     @discardableResult
-    func book(room: String, start: String, machines: Int) async -> Bool {
+    func book(room: String, start: String, machines: [Int]) async -> Bool {
         await changeLaundry { try await self.api.book(room: room, start: start, machines: machines) }
     }
 
     @discardableResult
     func release(_ id: Booking.ID) async -> Bool {
         await changeLaundry { try await self.api.release(id) }
-    }
-
-    @discardableResult
-    func checkIn(_ id: Booking.ID) async -> Bool {
-        await changeLaundry { try await self.api.checkIn(id) }
     }
 
     /// Shows what went wrong, and logs out when the server no longer knows us.

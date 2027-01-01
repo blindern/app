@@ -5,14 +5,13 @@ laundry booking, and a list of who lives here. Native for iPhone and Android.
 
 ```
 api/      The API the apps use
-server/   Test server with that API, made-up residents and the real menu.
-          Also has the laundry bookings
+server/   Test server with that API, made-up residents and the real menu
 ios/      Swift and SwiftUI
 android/  Kotlin and Jetpack Compose
 ```
 
-The API is in [intern](https://github.com/blindern/intern), except for laundry,
-which is still a trial on the server here. Users log in with their foreningsbruker
+The API is in [intern](https://github.com/blindern/intern), which also has the
+laundry bookings, shared with the website. Users log in with their foreningsbruker
 in [SimpleSAMLphp](https://github.com/blindern/drift/tree/main/services/simplesamlphp),
 and the API is open to those in the groups `beboer` and `admin`.
 
@@ -47,10 +46,6 @@ that the app has to refresh:
 ```sh
 curl -X POST localhost:8787/test/expire
 ```
-
-The same server answers for laundry at foreningenbs.no, with `REAL_USERS=1`. It
-then asks intern who the user is. The bookings are still made up, and pushing a
-change in `server/` deploys it and makes new ones.
 
 ## iPhone
 
@@ -116,12 +111,8 @@ gh release create <name> app/build/outputs/apk/debug/app-debug.apk
 It is signed with the debug key on your computer. A phone only updates the app
 from the same key, so with another one you must remove the app first.
 
-## Laundry rules
+## Laundry
 
-From [the house rules](https://foreningenbs.no/confluence/spaces/statutter/pages/61833907/55.+Instruks+for+vaskeriet),
-implemented in `server/src/laundry.ts`:
-
-- Open 06–24. One hour per machine, started within ten past.
-- Up to five machines per person per hour, at most a week ahead.
-- Those who booked have dryers the hour after.
-- Machines not claimed by five past can be taken by others.
+[How it works](https://github.com/blindern/intern/blob/main/docs/laundry.md) is
+decided in intern. `server/src/laundry.ts` has the same rules, so that the apps can
+be tried without it.

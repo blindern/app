@@ -11,48 +11,78 @@ struct Resident: Codable, Hashable, Identifiable, Sendable {
 struct Booking: Codable, Hashable, Identifiable, Sendable {
     let room: String
     let start: String
-    let machines: Int
-    let dryers: Int
-    let checkedIn: Bool
+    let machines: [Int]
 
     var id: String { "\(room)/\(start)" }
     var date: Date { Oslo.date(hour: start) ?? .distantPast }
     var roomName: String { room == "vestfloy" ? "Vestfløy" : "Nordfløy" }
+    var washed: Date { date.addingTimeInterval(3600) }
+    /// You have the dryers in the hour after, unless the laundry room closes.
+    var dried: Date? { start.hasSuffix("T23") ? nil : date.addingTimeInterval(2 * 3600) }
 
     /// Machines may only be started during the first ten minutes.
-    func canCheckIn(now: Date) -> Bool {
-        !checkedIn && now >= date && now < date.addingTimeInterval(10 * 60)
-    }
+    func canRelease(now: Date) -> Bool { now < date.addingTimeInterval(10 * 60) }
 
-    func isDone(now: Date) -> Bool {
-        let length = checkedIn ? (dryers > 0 ? 120 : 60) : 10.0
-        return now >= date.addingTimeInterval(length * 60)
-    }
+    func isDone(now: Date) -> Bool { now >= dried ?? washed }
+}
+
+struct Laundry: Codable, Sendable {
+    let notice: String?
+    let rooms: [LaundryRoom]
 }
 
 struct LaundryRoom: Codable, Hashable, Identifiable, Sendable {
+    struct Machine: Codable, Hashable, Sendable {
+        let number: Int
+        let fault: String?
+    }
+
     struct Slot: Codable, Hashable, Identifiable, Sendable {
         struct Entry: Codable, Hashable, Sendable {
+            let machine: Int
             let name: String
-            let machines: Int
-            let checkedIn: Bool
+            let mine: Bool
         }
 
         let start: String
-        let free: Int
-        let unclaimed: Int
-        let dryers: Int
-        let mine: Booking?
+        let open: Bool
         let bookings: [Entry]
         var id: String { start }
         var date: Date { Oslo.date(hour: start) ?? .distantPast }
+        var hour: Int { Int(start.suffix(2)) ?? 0 }
+        var mine: [Int] { bookings.filter(\.mine).map(\.machine) }
     }
 
     let id: String
     let name: String
-    let washers: Int
-    let dryers: Int
+    let washers: [Machine]
+    let dryers: [Machine]
     let slots: [Slot]
+
+    /// Those you have or can take.
+    func available(_ slot: Slot) -> [Int] {
+        washers.filter { washer in
+            slot.bookings.first { $0.machine == washer.number }.map(\.mine) ?? (washer.fault == nil)
+        }.map(\.number)
+    }
+}
+
+extension [Int] {
+    /// "1–3 og 5"
+    var ranges: String {
+        let sorted = sorted()
+        var parts: [String] = []
+        var index = 0
+        while index < sorted.count {
+            let first = sorted[index]
+            while index + 1 < sorted.count, sorted[index + 1] == sorted[index] + 1 { index += 1 }
+            let last = sorted[index]
+            parts += last - first >= 2 ? ["\(first)–\(last)"] : (first...last).map(String.init)
+            index += 1
+        }
+        guard let last = parts.popLast() else { return "" }
+        return parts.isEmpty ? last : "\(parts.joined(separator: ", ")) og \(last)"
+    }
 }
 
 struct APIError: LocalizedError, Decodable {
@@ -78,20 +108,15 @@ struct API: Sendable {
         return (try await get("residents") as Reply).residents
     }
 
-    func laundry() async throws -> [LaundryRoom] {
-        struct Reply: Decodable { let rooms: [LaundryRoom] }
-        return (try await get("laundry/rooms") as Reply).rooms
-    }
+    func laundry() async throws -> Laundry { try await get("laundry/rooms") }
 
     func bookings() async throws -> [Booking] { try await laundry("GET", "mine") }
 
-    func book(room: String, start: String, machines: Int) async throws -> [Booking] {
+    func book(room: String, start: String, machines: [Int]) async throws -> [Booking] {
         try await laundry("PUT", "\(room)/\(start)/booking", body: ["machines": machines])
     }
 
     func release(_ id: Booking.ID) async throws -> [Booking] { try await laundry("DELETE", "\(id)/booking") }
-
-    func checkIn(_ id: Booking.ID) async throws -> [Booking] { try await laundry("POST", "\(id)/check-in") }
 
     private func laundry(
         _ method: String, _ path: String, body: [String: any Sendable]? = nil

@@ -79,19 +79,24 @@ test("residents and laundry need login", async () => {
 
 test("booking over the API", async () => {
   const { access_token } = await logIn("test anna")
-  const path = "/laundry/nordfloy/2027-01-12T07/booking"
-  const booked = await json(get(path, access_token, { method: "PUT", body: '{"machines":1}' }))
-  assert.deepEqual(booked.bookings.map((b: { start: string }) => b.start), ["2027-01-12T07"])
+  const path = "/laundry/nordfloy/2027-01-13T18/booking"
+  const book = (machines: unknown) => get(path, access_token, { method: "PUT", body: JSON.stringify({ machines }) })
+  const booked = await json(book([1, 2]))
+  assert.deepEqual(
+    booked.bookings.find((b: { start: string }) => b.start === "2027-01-13T18"),
+    { room: "nordfloy", start: "2027-01-13T18", machines: [1, 2] },
+  )
   assert.deepEqual(await json(get("/laundry/mine", access_token)), booked)
   const other = await logIn("test bjørn")
   const { rooms } = await json(get("/laundry/rooms", other.access_token))
-  const slot = rooms[1].slots.find((s: { start: string }) => s.start === "2027-01-12T07")
-  assert.deepEqual(slot.bookings.find((b: { name: string }) => b.name === "Anna Eksempel"), {
-    name: "Anna Eksempel",
-    machines: 1,
-    checkedIn: false,
-  })
-  assert.equal(slot.mine, null)
-  assert.equal((await get(path, access_token, { method: "PUT", body: '{"machines":9}' })).status, 409)
-  assert.deepEqual(await json(get(path, access_token, { method: "DELETE" })), { bookings: [] })
+  const slot = rooms[1].slots.find((s: { start: string }) => s.start === "2027-01-13T18")
+  assert.deepEqual(slot.bookings, [
+    { machine: 1, name: "Anna Eksempel", mine: false },
+    { machine: 2, name: "Anna Eksempel", mine: false },
+  ])
+  const refused = await book([9])
+  assert.equal(refused.status, 409)
+  assert.equal((await json(refused)).code, "invalid")
+  const { bookings } = await json(get(path, access_token, { method: "DELETE" }))
+  assert.equal(bookings.length, booked.bookings.length - 1)
 })

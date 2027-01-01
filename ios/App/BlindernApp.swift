@@ -67,15 +67,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
 
 extension AppModel {
     func answer(_ action: String, booking: Booking.ID) async {
-        switch action {
-        case "release": if !(await release(booking)) { tellFailure() }
-        case "check-in": if !(await checkIn(booking)) { tellFailure() }
-        default: tab = .today
-        }
-    }
-
-    /// The answer came from the lock screen, so an alert in the app would be seen too late.
-    private func tellFailure() {
+        guard action == "release" else { return tab = .today }
+        if await release(booking) { return }
+        // The answer came from the lock screen, so an alert in the app would be seen too late.
         Reminders.show(title: "Vaskeriet fikk ikke svaret ditt", body: error ?? "Åpne appen og prøv igjen.")
         error = nil
     }

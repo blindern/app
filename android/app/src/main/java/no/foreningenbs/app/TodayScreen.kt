@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -126,26 +125,15 @@ private fun BookingCard(booking: Booking, now: LocalDateTime) {
     CardColumn {
         Text(
             when {
-                now >= start.plusHours(1) -> "Tørk nå, til ${start.plusHours(2).clock}"
-                now >= start && booking.checkedIn -> "Vasker nå, til ${start.plusHours(1).clock}"
-                now >= start -> "Vasketiden din er nå"
+                now >= booking.washed -> "Tørk nå, til ${(booking.dried ?: booking.washed).clock}"
+                now >= start -> "Vask nå, til ${booking.washed.clock}"
                 else -> "Vasketid ${start.toLocalDate().relativeTo(now.toLocalDate())} ${start.clock}"
             },
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
         )
-        val dryers = when (booking.dryers) {
-            0 -> "Ingen tørketrommel"
-            1 -> "1 tørketrommel fra ${start.plusHours(1).clock}"
-            else -> "${booking.dryers} tørketromler fra ${start.plusHours(1).clock}"
-        }
-        Dim("${booking.roomName}, ${machines(booking.machines)}. $dryers")
-        if (booking.canCheckIn(now)) {
-            Button(
-                { scope.launch { AppModel.checkIn(context, booking.id) } },
-                Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
-            ) { Text("Jeg er her") }
-        }
-        if (!booking.checkedIn) {
+        val drying = if (booking.dried == null) "" else ". Tørk fra ${booking.washed.clock}"
+        Dim("${booking.roomName}, maskin ${ranges(booking.machines)}$drying")
+        if (booking.canRelease(now)) {
             FilledTonalButton(
                 { asks = true }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), colors = quietButton(),
             ) { Text("Gi fra meg tiden") }

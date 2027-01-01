@@ -15,41 +15,56 @@ import kotlinx.serialization.json.Json
 data class Resident(val username: String, val name: String, val phone: String?, val groups: List<String>)
 
 @Serializable
-data class Booking(
-    val room: String,
-    val start: String,
-    val machines: Int,
-    val dryers: Int,
-    val checkedIn: Boolean,
-) {
+data class Booking(val room: String, val start: String, val machines: List<Int>) {
     val id get() = "$room/$start"
     val time: LocalDateTime get() = LocalDateTime.parse("$start:00")
     val roomName get() = if (room == "vestfloy") "Vestfløy" else "Nordfløy"
+    val washed: LocalDateTime get() = time.plusHours(1)
+
+    /** You have the dryers in the hour after, unless the laundry room closes. */
+    val dried: LocalDateTime? get() = if (time.hour == 23) null else time.plusHours(2)
 
     /** Machines may only be started during the first ten minutes. */
-    fun canCheckIn(now: LocalDateTime) = !checkedIn && now >= time && now < time.plusMinutes(10)
+    fun canRelease(now: LocalDateTime) = now < time.plusMinutes(10)
 
-    fun isDone(now: LocalDateTime) =
-        now >= if (checkedIn) time.plusHours(if (dryers > 0) 2 else 1) else time.plusMinutes(10)
+    fun isDone(now: LocalDateTime) = now >= (dried ?: washed)
 }
 
 @Serializable
-data class SlotBooking(val name: String, val machines: Int, val checkedIn: Boolean)
+data class Laundry(val notice: String?, val rooms: List<LaundryRoom>)
 
 @Serializable
-data class Slot(
-    val start: String,
-    val free: Int,
-    val unclaimed: Int,
-    val dryers: Int,
-    val mine: Booking?,
-    val bookings: List<SlotBooking>,
-) {
+data class Machine(val number: Int, val fault: String?)
+
+@Serializable
+data class SlotBooking(val machine: Int, val name: String, val mine: Boolean)
+
+@Serializable
+data class Slot(val start: String, val open: Boolean, val bookings: List<SlotBooking>) {
     val time: LocalDateTime get() = LocalDateTime.parse("$start:00")
+    val hours: String get() = "%02d–%02d".format(time.hour, time.hour + 1)
+    val mine: List<Int> get() = bookings.filter { it.mine }.map { it.machine }
 }
 
 @Serializable
-data class LaundryRoom(val id: String, val name: String, val washers: Int, val dryers: Int, val slots: List<Slot>)
+data class LaundryRoom(
+    val id: String, val name: String, val washers: List<Machine>, val dryers: List<Machine>, val slots: List<Slot>,
+) {
+    /** Those you have or can take. */
+    fun available(slot: Slot): List<Int> = washers
+        .filter { washer -> slot.bookings.find { it.machine == washer.number }?.mine ?: (washer.fault == null) }
+        .map { it.number }
+}
+
+/** "1–3 og 5" */
+fun ranges(machines: List<Int>): String {
+    val runs = mutableListOf<IntRange>()
+    for (machine in machines.sorted()) {
+        if (runs.lastOrNull()?.last == machine - 1) runs[runs.lastIndex] = runs.last().first..machine else runs += machine..machine
+    }
+    val parts = runs.flatMap { if (it.count() > 2) listOf("${it.first}–${it.last}") else it.map(Int::toString) }
+    return if (parts.size < 2) parts.joinToString() else "${parts.dropLast(1).joinToString()} og ${parts.last()}"
+}
 
 @Serializable
 private data class ErrorBody(val code: String, val message: String)
@@ -60,7 +75,6 @@ object Api {
     val json = Json { ignoreUnknownKeys = true }
 
     @Serializable private data class Residents(val residents: List<Resident>)
-    @Serializable private data class Rooms(val rooms: List<LaundryRoom>)
     @Serializable private data class Bookings(val bookings: List<Booking>)
     @Serializable private data class Time(val time: String)
 
@@ -89,12 +103,11 @@ object Api {
 
     suspend fun me() = decode<Resident>(send("GET", "me"))
     suspend fun residents() = decode<Residents>(send("GET", "residents")).residents
-    suspend fun laundry() = decode<Rooms>(send("GET", "laundry/rooms")).rooms
+    suspend fun laundry() = decode<Laundry>(send("GET", "laundry/rooms"))
     suspend fun bookings() = decode<Bookings>(send("GET", "laundry/mine")).bookings
-    suspend fun book(id: String, machines: Int) =
+    suspend fun book(id: String, machines: List<Int>) =
         decode<Bookings>(send("PUT", "laundry/$id/booking", """{"machines":$machines}""")).bookings
     suspend fun release(id: String) = decode<Bookings>(send("DELETE", "laundry/$id/booking")).bookings
-    suspend fun checkIn(id: String) = decode<Bookings>(send("POST", "laundry/$id/check-in")).bookings
 
     private inline fun <reified T> decode(text: String): T = try {
         json.decodeFromString(text)

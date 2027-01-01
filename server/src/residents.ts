@@ -30,7 +30,6 @@ const people: [string, ...string[]][] = [
 ]
 
 export const residents = people.map(([name, ...memberOf], i) => ({
-  // No real username has a space, so nobody gets the made-up bookings.
   username: `test ${name.split(" ")[0]!.toLowerCase()}`,
   name,
   // Not a valid Norwegian number, so a test call reaches no one.

@@ -34,11 +34,9 @@ data class Reminder(
     val title: String,
     val body: String,
     val booking: String? = null,
-    val canCheckIn: Boolean = false,
-) {
-    /** An alarm can be late, and a wash can only be started during the first ten minutes. */
-    val expires: LocalDateTime get() = at.plusMinutes(if (canCheckIn) 10 else 30)
-}
+    /** An alarm can be late, and a reminder must not come long after it mattered. */
+    val expires: LocalDateTime = at.plusMinutes(30),
+)
 
 fun planReminders(
     plan: Plan?,
@@ -46,8 +44,8 @@ fun planReminders(
     now: LocalDateTime,
     kinds: Set<ReminderKind>,
 ): List<Reminder> = buildList {
-    fun add(id: String, at: LocalDateTime, title: String, body: String, booking: String? = null, canCheckIn: Boolean = false) {
-        val reminder = Reminder(id, at, title, body, booking, canCheckIn)
+    fun add(id: String, at: LocalDateTime, title: String, body: String, booking: String? = null, minutes: Long = 30) {
+        val reminder = Reminder(id, at, title, body, booking, at.plusMinutes(minutes))
         if (reminder.expires > now) add(reminder)
     }
     for (day in plan?.days.orEmpty()) {
@@ -70,19 +68,14 @@ fun planReminders(
     if (ReminderKind.Laundry in kinds) {
         for (booking in bookings) {
             val start = booking.time
-            val what = "${booking.roomName}, ${machines(booking.machines)}"
-            if (booking.checkedIn) {
-                val dryers = if (booking.dryers > 0) " Tørketrommel til ${start.plusHours(2).clock}." else ""
-                add("laundry/done/${booking.id}", start.plusHours(1), "Vasken er ferdig", "${booking.roomName}.$dryers")
-                continue
-            }
+            val what = "${booking.roomName}, maskin ${ranges(booking.machines)}"
             val evening = start.toLocalDate().minusDays(1).atTime(20, 0)
             add("laundry/before/${booking.id}", evening, "Vasketid i morgen ${start.clock}", "$what. Rekker du den?", booking.id)
             add("laundry/soon/${booking.id}", start.minusMinutes(30), "Vasketid ${start.clock}", what, booking.id)
-            add(
-                "laundry/now/${booking.id}", start, "Vasketiden din er nå",
-                "$what. Si at du er her innen fem over, ellers kan andre kapre maskinene.", booking.id, canCheckIn = true,
-            )
+            // A wash can only be started during the first ten minutes.
+            add("laundry/now/${booking.id}", start, "Vasketiden din er nå", "$what. Start innen ti over.", booking.id, minutes = 10)
+            val drying = booking.dried?.let { ". Tørketromlene er dine til ${it.clock}." }.orEmpty()
+            add("laundry/done/${booking.id}", booking.washed, "Vasken er ferdig", "${booking.roomName}$drying")
         }
     }
 }.sortedBy { it.at }
@@ -140,8 +133,7 @@ object Reminders {
             .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.body))
             .setContentIntent(open)
             .setAutoCancel(true)
-        if (reminder.canCheckIn) notification.addAction(0, "Jeg er her", action(context, reminder, "check-in"))
-        if (reminder.booking != null) notification.addAction(0, "Gi fra meg tiden", action(context, reminder, "release"))
+        if (reminder.booking != null) notification.addAction(0, "Gi fra meg tiden", release(context, reminder))
         NotificationManagerCompat.from(context).notify(reminder.id, 0, notification.build())
     }
 
@@ -155,11 +147,11 @@ object Reminders {
         if (isAllowed(context)) show(context, Reminder("failure", Clock.now(), "Vaskeriet fikk ikke svaret ditt", body))
     }
 
-    private fun action(context: Context, reminder: Reminder, action: String): PendingIntent {
-        val intent = Intent(context, ActionReceiver::class.java).setAction(action)
+    private fun release(context: Context, reminder: Reminder): PendingIntent {
+        val intent = Intent(context, ReleaseReceiver::class.java)
             .putExtra("booking", reminder.booking).putExtra("reminder", reminder.id)
         return PendingIntent.getBroadcast(
-            context, "$action/${reminder.id}".hashCode(), intent,
+            context, reminder.id.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -179,7 +171,7 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
-class ActionReceiver : BroadcastReceiver() {
+class ReleaseReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val booking = intent.getStringExtra("booking") ?: return
         NotificationManagerCompat.from(context).cancel(intent.getStringExtra("reminder"), 0)
@@ -187,8 +179,7 @@ class ActionReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 AppModel.load()
-                val done = if (intent.action == "release") AppModel.release(context, booking) else AppModel.checkIn(context, booking)
-                if (!done) Reminders.showFailure(context)
+                if (!AppModel.release(context, booking)) Reminders.showFailure(context)
             } finally {
                 result.finish()
             }

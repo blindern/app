@@ -113,12 +113,9 @@ struct BookingCard: View {
                 Text(title).font(.headline)
                 Text(detail).font(.subheadline).foregroundStyle(Color.dim)
             }
-            if booking.canCheckIn(now: now) {
-                Button("Jeg er her") { Task { await model.checkIn(booking.id) } }.buttonStyle(.main)
-            }
-            if !booking.checkedIn {
+            if booking.canRelease(now: now) {
                 Button("Gi fra meg tiden") { asks = true }.buttonStyle(.quiet)
-                    .confirmationDialog("Gi fra deg tiden \(clock(0))?", isPresented: $asks, titleVisibility: .visible) {
+                    .confirmationDialog("Gi fra deg tiden \(clock(booking.date))?", isPresented: $asks, titleVisibility: .visible) {
                         Button("Gi fra meg tiden", role: .destructive) { Task { await model.release(booking.id) } }
                     }
             }
@@ -126,21 +123,17 @@ struct BookingCard: View {
         .card()
     }
 
-    private func clock(_ hours: Double) -> String {
-        Oslo.format(booking.date.addingTimeInterval(hours * 3600), "HH.mm")
-    }
+    private func clock(_ date: Date) -> String { Oslo.format(date, "HH.mm") }
 
     private var title: String {
-        if now >= booking.date.addingTimeInterval(3600) { return "Tørk nå, til \(clock(2))" }
-        if now >= booking.date { return booking.checkedIn ? "Vasker nå, til \(clock(1))" : "Vasketiden din er nå" }
-        return "Vasketid \(Oslo.relative(booking.date, now: now)) \(clock(0))"
+        if now >= booking.washed { return "Tørk nå, til \(clock(booking.dried ?? booking.washed))" }
+        if now >= booking.date { return "Vask nå, til \(clock(booking.washed))" }
+        return "Vasketid \(Oslo.relative(booking.date, now: now)) \(clock(booking.date))"
     }
 
     private var detail: String {
-        let dryers = booking.dryers == 0
-            ? "Ingen tørketrommel"
-            : "\(booking.dryers == 1 ? "1 tørketrommel" : "\(booking.dryers) tørketromler") fra \(clock(1))"
-        return "\(booking.roomName), \(booking.machines.machines). \(dryers)"
+        let drying = booking.dried == nil ? "" : ". Tørk fra \(clock(booking.washed))"
+        return "\(booking.roomName), maskin \(booking.machines.ranges)\(drying)"
     }
 }
 

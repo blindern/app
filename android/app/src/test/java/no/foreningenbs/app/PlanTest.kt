@@ -83,25 +83,31 @@ class PlanTest {
     }
 
     @Test
-    fun laundryRemindersChangeAfterCheckIn() {
-        val booking = Booking("nordfloy", "2027-01-07T18", machines = 2, dryers = 2, checkedIn = false)
-        fun plan(booking: Booking) = planReminders(null, listOf(booking), at("2027-01-06T16:00"), setOf(ReminderKind.Laundry))
+    fun laundryRemindersUntilTheWashIsDone() {
+        val booking = Booking("nordfloy", "2027-01-07T18", listOf(1, 2, 3, 5))
+        val all = planReminders(null, listOf(booking), at("2027-01-06T16:00"), setOf(ReminderKind.Laundry))
         assertEquals(
-            listOf(at("2027-01-06T20:00"), at("2027-01-07T17:30"), at("2027-01-07T18:00")),
-            plan(booking).map { it.at },
+            listOf(at("2027-01-06T20:00"), at("2027-01-07T17:30"), at("2027-01-07T18:00"), at("2027-01-07T19:00")),
+            all.map { it.at },
         )
-        val after = plan(booking.copy(checkedIn = true)).single()
-        assertEquals("Vasken er ferdig", after.title)
-        assertEquals(at("2027-01-07T19:00"), after.at)
+        assertEquals("Nordfløy, maskin 1–3 og 5", all[1].body)
+        assertEquals("Nordfløy. Tørketromlene er dine til 20.00.", all[3].body)
+        assertEquals(listOf(true, true, true, false), all.map { it.booking != null })
     }
 
     @Test
-    fun lateReminderIsGoneAfterCheckInOrTooLate() {
-        val booking = Booking("nordfloy", "2027-01-07T18", machines = 2, dryers = 2, checkedIn = false)
-        fun due(booking: Booking, time: String) = planReminders(null, listOf(booking), at(time), setOf(ReminderKind.Laundry))
+    fun lateReminderIsGoneWhenItIsTooLateToStart() {
+        val booking = Booking("nordfloy", "2027-01-07T18", listOf(1))
+        fun due(time: String) = planReminders(null, listOf(booking), at(time), setOf(ReminderKind.Laundry))
             .filter { it.at <= at(time) }.map { it.title }
-        assertEquals(listOf("Vasketiden din er nå"), due(booking, "2027-01-07T18:03"))
-        assertEquals(emptyList<String>(), due(booking.copy(checkedIn = true), "2027-01-07T18:03"))
-        assertEquals(emptyList<String>(), due(booking, "2027-01-07T18:10"))
+        assertEquals(listOf("Vasketiden din er nå"), due("2027-01-07T18:03"))
+        assertEquals(emptyList<String>(), due("2027-01-07T18:10"))
+    }
+
+    @Test
+    fun bookingsAreDoneAfterTheDryers() {
+        val evening = Booking("nordfloy", "2027-01-07T18", listOf(1))
+        assertEquals(listOf(false, true), listOf("2027-01-07T19:59", "2027-01-07T20:00").map { evening.isDone(at(it)) })
+        assertEquals(true, Booking("nordfloy", "2027-01-07T23", listOf(1)).isDone(at("2027-01-08T00:00")))
     }
 }

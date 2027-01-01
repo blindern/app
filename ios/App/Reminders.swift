@@ -5,7 +5,7 @@ struct Reminder: Hashable {
     let date: Date
     let title: String
     let body: String
-    var category = ""
+    /// One that can be given back from the reminder.
     var booking: Booking.ID?
 }
 
@@ -69,30 +69,22 @@ enum Reminders {
         }
         if kinds.contains(.laundry) {
             for booking in bookings {
-                if booking.checkedIn {
-                    let end = Oslo.format(booking.date.addingTimeInterval(2 * 3600), "HH.mm")
-                    all.append(Reminder(
-                        id: "laundry/done/\(booking.id)", date: booking.date.addingTimeInterval(3600),
-                        title: "Vasken er ferdig",
-                        body: booking.dryers > 0
-                            ? "\(booking.roomName). Tørketrommel til \(end)." : "\(booking.roomName)."))
-                    continue
-                }
                 let clock = Oslo.format(booking.date, "HH.mm")
-                let what = "\(booking.roomName), \(booking.machines.machines)"
+                let what = "\(booking.roomName), maskin \(booking.machines.ranges)"
                 let before = Oslo.day(Oslo.adding(days: -1, to: booking.date))
                 all.append(Reminder(
                     id: "laundry/before/\(booking.id)", date: Oslo.date(before, "20:00")!,
-                    title: "Vasketid i morgen \(clock)", body: "\(what). Rekker du den?",
-                    category: "upcoming", booking: booking.id))
+                    title: "Vasketid i morgen \(clock)", body: "\(what). Rekker du den?", booking: booking.id))
                 all.append(Reminder(
                     id: "laundry/soon/\(booking.id)", date: booking.date.addingTimeInterval(-30 * 60),
-                    title: "Vasketid \(clock)", body: what, category: "upcoming", booking: booking.id))
+                    title: "Vasketid \(clock)", body: what, booking: booking.id))
                 all.append(Reminder(
                     id: "laundry/now/\(booking.id)", date: booking.date,
-                    title: "Vasketiden din er nå",
-                    body: "\(what). Si at du er her innen fem over, ellers kan andre kapre maskinene.",
-                    category: "now", booking: booking.id))
+                    title: "Vasketiden din er nå", body: "\(what). Start innen ti over.", booking: booking.id))
+                let drying = booking.dried.map { ". Tørketromlene er dine til \(Oslo.format($0, "HH.mm"))." } ?? ""
+                all.append(Reminder(
+                    id: "laundry/done/\(booking.id)", date: booking.washed,
+                    title: "Vasken er ferdig", body: booking.roomName + drying))
             }
         }
         // iOS keeps at most 64 waiting notifications.
@@ -109,8 +101,10 @@ enum Reminders {
             content.title = reminder.title
             content.body = reminder.body
             content.sound = .default
-            content.categoryIdentifier = reminder.category
-            if let booking = reminder.booking { content.userInfo = ["booking": booking] }
+            if let booking = reminder.booking {
+                content.categoryIdentifier = "booking"
+                content.userInfo = ["booking": booking]
+            }
             let wait = max(1, Clock.onPhone(reminder.date).timeIntervalSinceNow)
             center.add(UNNotificationRequest(
                 identifier: reminder.id, content: content,
@@ -142,10 +136,8 @@ enum Reminders {
 
     static func registerActions() {
         let release = UNNotificationAction(identifier: "release", title: "Gi fra meg tiden", options: .destructive)
-        let checkIn = UNNotificationAction(identifier: "check-in", title: "Jeg er her")
         UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "upcoming", actions: [release], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "now", actions: [checkIn, release], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "booking", actions: [release], intentIdentifiers: []),
         ])
     }
 }

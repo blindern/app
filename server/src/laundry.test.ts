@@ -5,176 +5,81 @@ import { Laundry } from "./laundry.ts"
 function setup(start = "2027-01-06T12:00") {
   let now = Temporal.PlainDateTime.from(start)
   const laundry = new Laundry(() => now)
+  const slots = (room: string, user = "ola") =>
+    laundry.rooms(user, (name) => name.toUpperCase()).find((r) => r.id === room)!.slots
   return {
     laundry,
     at: (time: string) => (now = Temporal.PlainDateTime.from(time)),
-    slot: (room: string, slotStart: string, user = "ola") =>
-      laundry
-        .rooms(user)
-        .find((r) => r.id === room)!
-        .slots.find((s) => s.start === slotStart)!,
+    slots,
+    slot: (room: string, slotStart: string, user?: string) => slots(room, user).find((s) => s.start === slotStart)!,
   }
 }
-const code = (expected: string) => (e: unknown) =>
-  (e as { code: string }).code === expected
+const code = (expected: string) => (e: unknown) => (e as { code: string }).code === expected
 const SIX = "2027-01-06T18"
 
-test("opens at 06 and last start is 23", () => {
-  const { laundry } = setup()
-  const slots = laundry.rooms("ola")[0]!.slots.filter((s) => s.start.startsWith("2027-01-07"))
-  assert.equal(slots[0]!.start, "2027-01-07T06")
-  assert.equal(slots.at(-1)!.start, "2027-01-07T23")
-  assert.throws(() => laundry.book("nordfloy", "2027-01-07T05", "ola", 1), code("closed"))
+test("opens at 06, last start is 23, and one week ahead to the hour", () => {
+  const { laundry, slots } = setup()
+  const starts = slots("nordfloy").map((s) => s.start)
+  assert.deepEqual([starts[0], starts.at(-1)], ["2027-01-06T12", "2027-01-13T12"])
+  const thursday = starts.filter((s) => s.startsWith("2027-01-07"))
+  assert.deepEqual([thursday[0], thursday.at(-1)], ["2027-01-07T06", "2027-01-07T23"])
+  laundry.book("nordfloy", "2027-01-13T12", "ola", [1])
+  assert.throws(() => laundry.book("nordfloy", "2027-01-13T13", "ola", [1]), code("too_early"))
+  for (const start of ["2027-01-07T05", "2027-01-07T24"])
+    assert.throws(() => laundry.book("nordfloy", start, "ola", [1]), code("closed"))
 })
 
-test("booking takes machines, and repeating it changes nothing", () => {
+test("booking, changing and giving back machines", () => {
   const { laundry, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 2)
-  laundry.book("nordfloy", SIX, "ola", 2)
-  assert.equal(slot("nordfloy", SIX).free, 3)
-  assert.equal(slot("nordfloy", SIX).mine!.machines, 2)
-  assert.throws(() => laundry.book("nordfloy", SIX, "kari", 4), code("full"))
-  laundry.release("nordfloy", SIX, "ola")
-  assert.equal(slot("nordfloy", SIX).free, 5)
-})
-
-test("one week ahead, to the hour", () => {
-  const { laundry } = setup()
-  const { slots } = laundry.rooms("ola")[0]!
-  assert.deepEqual([slots[0]!.start, slots.at(-1)!.start], ["2027-01-06T12", "2027-01-13T12"])
-  laundry.book("nordfloy", "2027-01-13T12", "ola", 1)
-  assert.throws(() => laundry.book("nordfloy", "2027-01-13T13", "ola", 1), code("too_early"))
+  laundry.book("nordfloy", SIX, "ola", [2, 1])
+  laundry.book("nordfloy", SIX, "ola", [1, 2])
+  assert.deepEqual(slot("nordfloy", SIX, "kari").bookings, [
+    { machine: 1, name: "OLA", mine: false },
+    { machine: 2, name: "OLA", mine: false },
+  ])
+  assert.throws(() => laundry.book("nordfloy", SIX, "kari", [2, 3]), code("taken"))
+  laundry.book("nordfloy", SIX, "ola", [2, 3])
+  assert.deepEqual(laundry.mine("ola"), [{ room: "nordfloy", start: SIX, machines: [2, 3] }])
+  laundry.book("nordfloy", SIX, "ola", [])
+  assert.deepEqual(slot("nordfloy", SIX).bookings, [])
 })
 
 test("five machines per hour across both rooms", () => {
   const { laundry } = setup()
-  laundry.book("nordfloy", SIX, "ola", 3)
-  assert.throws(() => laundry.book("vestfloy", SIX, "ola", 3), code("too_many"))
-  laundry.book("vestfloy", SIX, "ola", 2)
+  laundry.book("nordfloy", SIX, "ola", [1, 2, 3])
+  assert.throws(() => laundry.book("vestfloy", SIX, "ola", [1, 2, 4]), code("too_many"))
+  laundry.book("vestfloy", SIX, "ola", [1, 2])
 })
 
-test("Vestfløy has one dryer too few, and 23 has none", () => {
-  const { laundry, slot } = setup()
-  laundry.book("vestfloy", SIX, "ola", 3)
-  laundry.book("vestfloy", SIX, "kari", 2)
-  assert.equal(slot("vestfloy", SIX, "ola").mine!.dryers, 3)
-  assert.equal(slot("vestfloy", SIX, "per").dryers, 0)
-  assert.equal(slot("vestfloy", SIX, "kari").dryers, 1)
-  assert.equal(slot("vestfloy", SIX, "kari").mine!.dryers, 1)
-  laundry.book("nordfloy", "2027-01-06T23", "ola", 2)
-  assert.equal(slot("nordfloy", "2027-01-06T23").mine!.dryers, 0)
+test("unknown and broken machines are refused", () => {
+  const { laundry } = setup()
+  for (const machines of [[6], [1, 1], ["1"], 2])
+    assert.throws(() => laundry.book("nordfloy", SIX, "ola", machines), code("invalid"))
+  assert.throws(() => laundry.book("vestfloy", SIX, "ola", [3]), code("broken"))
 })
 
-test("unclaimed machines can be taken from five past", () => {
+test("nothing can change after ten past, but the hour is still shown", () => {
   const { laundry, at, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 3)
-  laundry.book("nordfloy", SIX, "kari", 2)
-  at("2027-01-06T18:04")
-  laundry.checkIn("nordfloy", SIX, "kari")
-  assert.throws(() => laundry.book("nordfloy", SIX, "per", 1), code("full"))
-  at("2027-01-06T18:05")
-  assert.equal(slot("nordfloy", SIX, "per").unclaimed, 3)
-  laundry.book("nordfloy", SIX, "per", 1)
-  assert.equal(slot("nordfloy", SIX, "per").mine!.checkedIn, true)
-  laundry.checkIn("nordfloy", SIX, "ola")
-  assert.equal(slot("nordfloy", SIX, "ola").mine!.machines, 2)
-})
-
-test("the booking is gone when all its machines are taken", () => {
-  const { laundry, at } = setup()
-  laundry.book("nordfloy", SIX, "ola", 3)
-  at("2027-01-06T18:05")
-  laundry.book("nordfloy", SIX, "per", 5)
-  assert.throws(() => laundry.checkIn("nordfloy", SIX, "ola"), code("not_found"))
-})
-
-test("latecomer keeps the machines if nobody took them", () => {
-  const { laundry, at, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 3)
-  at("2027-01-06T18:08")
-  laundry.checkIn("nordfloy", SIX, "ola")
-  assert.equal(slot("nordfloy", SIX, "per").free, 2)
-})
-
-test("shows who has booked, but not no-shows", () => {
-  const { laundry, at, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 1)
-  laundry.book("nordfloy", SIX, "kari", 2)
-  at("2027-01-06T18:02")
-  laundry.checkIn("nordfloy", SIX, "kari")
-  const kari = { username: "kari", machines: 2, checkedIn: true }
-  assert.deepEqual(slot("nordfloy", SIX, "per").bookings, [{ username: "ola", machines: 1, checkedIn: false }, kari])
-  assert.deepEqual(slot("vestfloy", SIX).bookings, [])
-  at("2027-01-06T18:59")
-  assert.deepEqual(slot("nordfloy", SIX, "per").bookings, [kari])
-  assert.equal(slot("nordfloy", SIX, "per").free, 0)
-  at("2027-01-06T19:00")
-  assert.equal(slot("nordfloy", SIX, "per"), undefined)
-})
-
-test("own unclaimed machines are not counted as free", () => {
-  const { laundry, at, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 3)
-  at("2027-01-06T18:06")
-  assert.equal(slot("nordfloy", SIX, "ola").free, 2)
-  assert.equal(slot("nordfloy", SIX, "per").free, 5)
-})
-
-test("nothing can start after ten past", () => {
-  const { laundry, at } = setup()
-  laundry.book("nordfloy", SIX, "ola", 1)
+  laundry.book("nordfloy", SIX, "ola", [1])
+  at("2027-01-06T18:09")
+  laundry.book("nordfloy", SIX, "ola", [1, 2])
+  assert.equal(slot("nordfloy", SIX).open, true)
   at("2027-01-06T18:10")
-  assert.throws(() => laundry.checkIn("nordfloy", SIX, "ola"), code("not_now"))
-  assert.throws(() => laundry.book("nordfloy", SIX, "per", 1), code("too_late"))
+  assert.throws(() => laundry.book("nordfloy", SIX, "ola", []), code("too_late"))
+  assert.equal(slot("nordfloy", SIX).open, false)
+  assert.equal(slot("nordfloy", SIX).bookings.length, 2)
+  at("2027-01-06T19:00")
+  assert.equal(slot("nordfloy", SIX), undefined)
 })
 
 test("own bookings stay listed until the dryers are done", () => {
   const { laundry, at } = setup()
-  laundry.book("nordfloy", SIX, "ola", 1)
-  at("2027-01-06T18:02")
-  laundry.checkIn("nordfloy", SIX, "ola")
+  laundry.book("nordfloy", "2027-01-06T23", "ola", [1])
+  laundry.book("nordfloy", SIX, "ola", [1])
+  assert.deepEqual(laundry.mine("ola").map((b) => b.start), [SIX, "2027-01-06T23"])
   at("2027-01-06T19:59")
-  assert.equal(laundry.mine("ola").length, 1)
+  assert.equal(laundry.mine("ola").length, 2)
   at("2027-01-06T20:00")
-  assert.equal(laundry.mine("ola").length, 0)
-})
-
-test("machines in use can't be given back", () => {
-  const { laundry, at, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 3)
-  at("2027-01-06T18:02")
-  laundry.checkIn("nordfloy", SIX, "ola")
-  assert.throws(() => laundry.release("nordfloy", SIX, "ola"), code("started"))
-  assert.throws(() => laundry.book("nordfloy", SIX, "ola", 2), code("started"))
-  laundry.book("nordfloy", SIX, "ola", 4)
-  assert.equal(slot("nordfloy", SIX).free, 1)
-})
-
-test("a repeated booking doesn't say that you are there", () => {
-  const { laundry, at, slot } = setup()
-  laundry.book("nordfloy", SIX, "ola", 2)
-  at("2027-01-06T18:00")
-  laundry.book("nordfloy", SIX, "ola", 2)
-  at("2027-01-06T18:05")
-  assert.equal(slot("nordfloy", SIX, "kari").unclaimed, 2)
-})
-
-test("no-shows leave the list and the dryers", () => {
-  const { laundry, at, slot } = setup()
-  laundry.book("vestfloy", SIX, "kari", 3)
-  laundry.book("vestfloy", SIX, "ola", 2)
-  at("2027-01-06T18:04")
-  laundry.checkIn("vestfloy", SIX, "ola")
-  assert.equal(laundry.mine("ola")[0]!.dryers, 1)
-  at("2027-01-06T18:10")
-  assert.equal(laundry.mine("ola")[0]!.dryers, 2)
-  assert.equal(laundry.mine("kari").length, 0)
-  assert.equal(slot("vestfloy", SIX, "kari").mine, null)
-})
-
-test("the last hour has no drying hour to wait for", () => {
-  const { laundry, at } = setup("2027-01-06T23:00")
-  laundry.book("nordfloy", "2027-01-06T23", "ola", 1)
   assert.equal(laundry.mine("ola").length, 1)
   at("2027-01-07T00:00")
   assert.equal(laundry.mine("ola").length, 0)

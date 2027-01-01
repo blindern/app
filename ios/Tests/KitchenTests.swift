@@ -81,14 +81,23 @@ func widgetSaysWhenDinnerIs(time: String, short: String) {
     #expect(time("19:00") == [at("2027-01-06", "12:00")])
 }
 
-@Test func laundryRemindersChangeAfterCheckIn() {
-    let booking = { Booking(room: "nordfloy", start: "2027-01-07T18", machines: 2, dryers: 2, checkedIn: $0) }
-    let now = at("2027-01-06", "16:00")
-    let dates = Reminders.plan(nil, bookings: [booking(false)], now: now, kinds: [.laundry]).map(\.date)
-    #expect(dates == [at("2027-01-06", "20:00"), at("2027-01-07", "17:30"), at("2027-01-07", "18:00")])
-    let after = Reminders.plan(nil, bookings: [booking(true)], now: now, kinds: [.laundry])
-    #expect(after.map(\.title) == ["Vasken er ferdig"])
-    #expect(after.map(\.date) == [at("2027-01-07", "19:00")])
+@Test func laundryRemindersUntilTheWashIsDone() {
+    let booking = Booking(room: "nordfloy", start: "2027-01-07T18", machines: [1, 2, 3, 5])
+    let all = Reminders.plan(nil, bookings: [booking], now: at("2027-01-06", "16:00"), kinds: [.laundry])
+    #expect(all.map(\.date) == [
+        at("2027-01-06", "20:00"), at("2027-01-07", "17:30"), at("2027-01-07", "18:00"), at("2027-01-07", "19:00"),
+    ])
+    #expect(all[1].body == "Nordfløy, maskin 1–3 og 5")
+    #expect(all[3].body == "Nordfløy. Tørketromlene er dine til 20.00.")
+    #expect(all.map { $0.booking != nil } == [true, true, true, false])
+}
+
+@Test func bookingsAreDoneAfterTheDryers() {
+    let evening = Booking(room: "nordfloy", start: "2027-01-07T18", machines: [1])
+    #expect(!evening.isDone(now: at("2027-01-07", "19:59")))
+    #expect(evening.isDone(now: at("2027-01-07", "20:00")))
+    let last = Booking(room: "nordfloy", start: "2027-01-07T23", machines: [1])
+    #expect(last.isDone(now: at("2027-01-08", "00:00")))
 }
 
 @MainActor @Test func silentAttemptHidesServerErrors() async {

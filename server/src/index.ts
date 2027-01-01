@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Laundry, LaundryError, rooms } from "./laundry.ts"
-import type { Slot } from "./laundry.ts"
+import type { Booking } from "./laundry.ts"
 import { movedOut, residents } from "./residents.ts"
 
 const APP_REDIRECT = "no.foreningenbs.app://login"
@@ -26,51 +26,39 @@ const setClock = (time: string) => {
 }
 
 let laundry = new Laundry(now)
-/** Those who have booked, also real users with `REAL_USERS`. */
-const names = new Map(residents.map((r) => [r.username, r.name]))
+const nameOf = (username: string) => residents.find((r) => r.username === username)!.name
 
-function ignoreRefusal(action: () => void) {
-  try {
-    action()
-  } catch (e) {
-    if (!(e instanceof LaundryError)) throw e
-  }
-}
+/** Who has machine 1 to 5 in an hour. Most people book all of them. */
+const hourPatterns = ["aaaaa", "aaaaa", "aaaaa", "aabbb", "aaa  ", " aaab", "aa aa", "", "", "", "", ""]
 
 function seed() {
-  const target = now()
-  const hour = target.round({ smallestUnit: "hour", roundingMode: "floor" })
-  let seedTime = hour.subtract({ hours: 1 })
-  laundry = new Laundry(() => seedTime)
-  let random = 7
-  const next = (max: number) => (random = (random * 48271) % 2147483647) % max
-  for (let h = 0; h < 7 * 24; h++) {
-    const start = hour.add({ hours: h })
-    if (start.hour < 6) continue
-    const busy = start.hour >= 16 && start.hour <= 21 ? 3 : start.hour >= 10 ? 2 : 1
-    for (const room of rooms)
-      for (let n = next(busy + 1); n > 0; n--) {
-        const { username } = residents[1 + next(residents.length - 1)]!
-        const machines = 1 + next(3)
-        ignoreRefusal(() => laundry.book(room.id, start.toString().slice(0, 13), username, machines))
-      }
+  const hour = now().round({ smallestUnit: "hour", roundingMode: "floor" })
+  let random = 2
+  const next = (max: number) => {
+    random = (random * 48271) % 2147483647
+    return Math.floor((random / 2147483647) * max)
   }
-  // Half of those with a booking in the running hour have shown up.
-  seedTime = target
-  const running = hour.toString().slice(0, 13)
-  if (target.minute < 10 && hour.hour >= 6)
-    residents.forEach((r, i) => {
-      if (i % 2) return
-      for (const room of rooms) ignoreRefusal(() => laundry.checkIn(room.id, running, r.username))
-    })
-  laundry.useClock(now)
+  // Anna is the one the tests log in as.
+  const others = residents.slice(1)
+  const bookings: Booking[] = []
+  for (let h = 0; h < 7 * 24; h++) {
+    const time = hour.add({ hours: h })
+    if (time.hour < 6) continue
+    for (const room of rooms) {
+      const pattern = hourPatterns[next(hourPatterns.length)]!
+      const first = next(others.length)
+      ;[...pattern].forEach((person, i) => {
+        if (person === " ") return
+        const { username } = others[(first + (person === "a" ? 0 : 1)) % others.length]!
+        bookings.push({ room: room.id, start: time.toString().slice(0, 13), machine: i + 1, username })
+      })
+    }
+  }
+  laundry = new Laundry(now, bookings)
 }
 
-async function fromIntern(path: string, authorization = ""): Promise<any> {
-  const response = await fetch(INTERN + path, {
-    headers: { authorization },
-    signal: AbortSignal.timeout(10_000),
-  })
+async function fromIntern(path: string): Promise<unknown> {
+  const response = await fetch(INTERN + path, { signal: AbortSignal.timeout(10_000) })
   if (response.ok) return response.json()
   if (response.status >= 500) throw new HttpError(502, "upstream", "Noe gikk galt.")
   const { code, message } = (await response.json()) as { code: string; message: string }
@@ -89,8 +77,7 @@ function issueTokens(username: string) {
   return { token_type: "Bearer", expires_in: 3600, access_token, refresh_token }
 }
 
-async function currentUser({ headers: { authorization } }: IncomingMessage): Promise<{ username: string; name: string }> {
-  if (process.env.REAL_USERS) return fromIntern("/me", authorization)
+function currentUser({ headers: { authorization } }: IncomingMessage) {
   const username = accessTokens.get(authorization?.replace(/^Bearer /, "") ?? "")
   if (!username) throw new HttpError(401, "unauthorized", "Du må logge inn.")
   const user = residents.find((r) => r.username === username)
@@ -166,41 +153,30 @@ const routes: [string, string, (c: Context) => unknown][] = [
     return login?.challenge === challenge ? issueTokens(login.username) : refused()
   }],
   ["GET", "/me", ({ request }) => currentUser(request)],
-  ["GET", "/residents", async ({ request }) => {
-    await currentUser(request)
+  ["GET", "/residents", ({ request }) => {
+    currentUser(request)
     return { residents }
   }],
-  ["GET", "/laundry/rooms", async ({ request }) => {
-    const { username } = await currentUser(request)
-    const named = (slot: Slot) => ({
-      ...slot,
-      bookings: slot.bookings.map(({ username, ...b }) => ({ name: names.get(username), ...b })),
-    })
-    return { rooms: laundry.rooms(username).map((room) => ({ ...room, slots: room.slots.map(named) })) }
-  }],
-  ["GET", "/laundry/mine", async ({ request }) => ({ bookings: laundry.mine((await currentUser(request)).username) })],
+  ["GET", "/laundry/rooms", ({ request }) => ({
+    notice: "Dette er en testserver. Bestillingene er oppdiktede, så skriv deg fortsatt opp på lista i vaskeriet.",
+    rooms: laundry.rooms(currentUser(request).username, nameOf),
+  })],
+  ["GET", "/laundry/mine", ({ request }) => ({ bookings: laundry.mine(currentUser(request).username) })],
   ["PUT", "/laundry/:room/:start/booking", async ({ request, params }) => {
-    const user = await currentUser(request)
+    const { username } = currentUser(request)
     const { machines } = await body(request)
-    laundry.book(params.room!, params.start!, user.username, Number(machines))
-    names.set(user.username, user.name)
-    return { bookings: laundry.mine(user.username) }
-  }],
-  ["DELETE", "/laundry/:room/:start/booking", async ({ request, params }) => {
-    const { username } = await currentUser(request)
-    laundry.release(params.room!, params.start!, username)
+    laundry.book(params.room!, params.start!, username, machines)
     return { bookings: laundry.mine(username) }
   }],
-  ["POST", "/laundry/:room/:start/check-in", async ({ request, params }) => {
-    const { username } = await currentUser(request)
-    laundry.checkIn(params.room!, params.start!, username)
+  ["DELETE", "/laundry/:room/:start/booking", ({ request, params }) => {
+    const { username } = currentUser(request)
+    laundry.book(params.room!, params.start!, username, [])
     return { bookings: laundry.mine(username) }
   }],
   // Makes the access tokens expire, so that the app has to refresh.
   ["POST", "/test/expire", () => accessTokens.clear()],
   ["GET", "/test/clock", () => ({ time: now().toString({ smallestUnit: "second" }) })],
   ["POST", "/test/clock", async ({ request }) => {
-    if (process.env.TEST_CLOCK === "off") throw new HttpError(403, "locked", "Klokka er låst på denne serveren.")
     const { time, reset } = await body(request)
     if (time === null) offset = new Temporal.Duration()
     else if (time !== undefined) setClock(String(time))
@@ -241,6 +217,6 @@ const server = createServer(async (request, response) => {
 if (process.env.TEST_TIME) setClock(process.env.TEST_TIME)
 seed()
 const port = Number(process.env.PORT ?? 8787)
-server.listen(port, process.env.HOST ?? "127.0.0.1", () =>
+server.listen(port, "127.0.0.1", () =>
   console.log(`http://localhost:${port}, klokka er ${now().toString({ smallestUnit: "minute" })}`),
 )

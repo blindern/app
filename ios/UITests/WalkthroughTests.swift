@@ -28,37 +28,52 @@ final class WalkthroughTests: XCTestCase {
 
         app.tabBars.buttons["Vaskeri"].tap()
         logInIfNeeded()
-        XCTAssert(app.staticTexts["18.00"].waitForExistence(timeout: 15))
+        XCTAssert(row("18–19").waitForExistence(timeout: 15))
         shot("4 Vaskeri")
 
-        row("20.00, Fullt").tap()
+        app.buttons["20–21, maskin 1–5, Bjørn Prøve"].tap()
         XCTAssert(app.staticTexts["Bestilt av"].waitForExistence(timeout: 5))
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tuva Tenkt'")).firstMatch.exists)
-        XCTAssertFalse(app.buttons["1 maskin"].exists)
+        XCTAssert(app.staticTexts["Bjørn Prøve, Maskin 1–5"].exists)
+        XCTAssertFalse(app.buttons["Maskin 1"].exists)
         shot("4b Bestilt av")
         app.swipeDown(velocity: .fast)
 
-        row("22.00").tap()
-        XCTAssert(app.buttons["Bestill 1 maskin"].waitForExistence(timeout: 5))
+        row("22–23").tap()
+        XCTAssert(app.buttons["Bestill 5 maskiner"].waitForExistence(timeout: 5))
+        app.buttons["Maskin 4"].tap()
+        XCTAssert(app.buttons["Bestill 4 maskiner"].waitForExistence(timeout: 5))
         shot("5 Bestill")
-        app.buttons["Bestill 1 maskin"].tap()
-        let mine = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Din, tørk 23.00'")).firstMatch
-        XCTAssert(mine.waitForExistence(timeout: 10))
+        app.buttons["Bestill 4 maskiner"].tap()
+        XCTAssert(app.buttons["22–23, maskin 1–3, din"].waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["22–23, maskin 5, din"].exists)
         shot("6 Bestilt")
+
+        app.buttons["22–23, maskin 5, din"].tap()
+        XCTAssert(app.buttons["Gi fra meg tiden"].waitForExistence(timeout: 5))
+        app.buttons["Maskin 5"].tap()
+        XCTAssert(app.buttons["Endre til maskin 1–3"].waitForExistence(timeout: 5))
+        shot("6b Endre")
+        app.buttons["Endre til maskin 1–3"].tap()
+        XCTAssert(app.buttons["22–23, maskin 5, ledig"].waitForExistence(timeout: 10))
+
+        app.buttons["Vestfløy"].tap()
+        XCTAssert(app.staticTexts["Vaskemaskin 3 er ute av drift: Lekker"].waitForExistence(timeout: 5))
+        shot("6c Vestfløy")
+        app.buttons["Nordfløy"].tap()
 
         app.tabBars.buttons["I dag"].tap()
         XCTAssert(app.staticTexts["Vasketid i dag 22.00"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Nordfløy, maskin 1–3. Tørk fra 23.00"].exists)
         shot("7 I dag med vasketid")
 
-        try await setClock("2027-01-06T22:02")
+        try await setClock("2027-01-06T22:12")
         try await post("expire")
         app.swipeDown()
         app.terminate()
         app.launch()
-        XCTAssert(app.buttons["Jeg er her"].waitForExistence(timeout: 15))
+        XCTAssert(app.staticTexts["Vask nå, til 23.00"].waitForExistence(timeout: 15))
+        XCTAssert(app.buttons["Gi fra meg tiden"].waitForNonExistence(timeout: 5))
         shot("8 Vasketiden er nå")
-        app.buttons["Jeg er her"].tap()
-        XCTAssert(app.staticTexts["Vasker nå, til 23.00"].waitForExistence(timeout: 10))
 
         app.tabBars.buttons["Beboere"].tap()
         let search = app.searchFields.firstMatch
@@ -84,70 +99,58 @@ final class WalkthroughTests: XCTestCase {
         app.tabBars.buttons["Vaskeri"].tap()
         logInIfNeeded()
         app.buttons["Nordfløy"].tap()
-        _ = position("20.00")
+        _ = position("20–21")
         app.buttons["fredag 8. januar"].tap()
-        _ = position("20.00")
+        _ = position("20–21")
 
         app.scrollViews.firstMatch.swipeDown(velocity: 300)
-        let noon = position("12.00")
+        let noon = position("12–13")
         let friday = rows
         shot("L1 Fredag")
         app.buttons["lørdag 9. januar"].tap()
-        XCTAssertEqual(position("12.00"), noon, accuracy: 3)
+        XCTAssertEqual(position("12–13"), noon, accuracy: 3)
         XCTAssertNotEqual(rows, friday)
         let nordfloy = rows
         app.buttons["Vestfløy"].tap()
-        XCTAssertEqual(position("12.00"), noon, accuracy: 3)
+        XCTAssertEqual(position("12–13"), noon, accuracy: 3)
         XCTAssertNotEqual(rows, nordfloy)
         shot("L2 Lørdag i Vestfløy")
         app.buttons["onsdag 6. januar"].tap()
-        XCTAssert(row("12.00").waitForNonExistence(timeout: 5))
+        XCTAssert(row("12–13").waitForNonExistence(timeout: 5))
         app.buttons["Nordfløy"].tap()
         app.buttons["fredag 8. januar"].tap()
-        XCTAssertEqual(position("12.00"), noon, accuracy: 3)
+        XCTAssertEqual(position("12–13"), noon, accuracy: 3)
 
         app.scrollViews.firstMatch.swipeUp(velocity: .fast)
-        let evening = position("22.00")
+        let evening = position("22–23")
         app.buttons["onsdag 13. januar"].tap()
-        XCTAssert(row("22.00").waitForNonExistence(timeout: 5))
+        XCTAssert(row("22–23").waitForNonExistence(timeout: 5))
         shot("L3 Siste dag")
         app.buttons["fredag 8. januar"].tap()
-        XCTAssertEqual(position("22.00"), evening, accuracy: 3)
+        XCTAssertEqual(position("22–23"), evening, accuracy: 3)
 
         let before = rows
         app.scrollViews.firstMatch.swipeLeft()
         XCTAssert(app.buttons["lørdag 9. januar"].isSelected)
-        XCTAssertEqual(position("22.00"), evening, accuracy: 3)
+        XCTAssertEqual(position("22–23"), evening, accuracy: 3)
         XCTAssertNotEqual(rows, before)
         app.scrollViews.firstMatch.swipeRight()
         XCTAssert(app.buttons["fredag 8. januar"].isSelected)
-        XCTAssertEqual(position("22.00"), evening, accuracy: 3)
+        XCTAssertEqual(position("22–23"), evening, accuracy: 3)
         XCTAssertEqual(rows, before)
     }
 
-    /// At 08.15, a wash from 07.00 is still listed, but not 08.00.
-    func testLaundryKeepsHourAfterGap() async throws {
+    /// At 05.50, the last day has no hours yet.
+    func testLaundryInTheNight() async throws {
         app.tabBars.buttons["Vaskeri"].tap()
         logInIfNeeded()
-        try await setClock("2027-01-07T07:02")
+        try await setClock("2027-01-07T05:50")
         app.terminate()
         app.launch()
         app.tabBars.buttons["Vaskeri"].tap()
-        XCTAssert(row("07.00").waitForExistence(timeout: 15))
-        row("07.00").tap()
-        app.buttons.matching(NSPredicate(format: "label ENDSWITH ' 1 maskin'")).firstMatch.tap()
-        XCTAssert(row("07.00, Din").waitForExistence(timeout: 10))
-        try await setClock("2027-01-07T08:15")
-        app.terminate()
-        app.launch()
-        app.tabBars.buttons["Vaskeri"].tap()
-        XCTAssert(row("07.00, Din").waitForExistence(timeout: 15))
-        XCTAssertFalse(row("08.00").exists)
-
-        app.scrollViews.firstMatch.swipeUp(velocity: 300)
-        let afternoon = position("15.00")
-        app.buttons["fredag 8. januar"].tap()
-        XCTAssertEqual(position("15.00"), afternoon, accuracy: 3)
+        XCTAssert(row("06–07").waitForExistence(timeout: 15))
+        app.buttons["torsdag 14. januar"].tap()
+        XCTAssert(app.staticTexts["Ingen tider å bestille."].waitForExistence(timeout: 5))
     }
 
     func testReminders() async throws {
@@ -170,7 +173,7 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private var rows: [String] {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'ledig' OR label CONTAINS 'Fullt'"))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ', maskin '"))
             .allElementsBoundByIndex.map(\.label)
     }
 
